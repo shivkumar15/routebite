@@ -11,6 +11,7 @@ import HomePage from './pages/customer/HomePage.jsx';
 import OrderDraftPage from './pages/customer/OrderDraftPage.jsx';
 import OrdersPage from './pages/customer/OrdersPage.jsx';
 import RatingPage from './pages/customer/RatingPage.jsx';
+import TermsPage from './pages/legal/TermsPage.jsx';
 import PartnerApplyPage from './pages/partner/PartnerApplyPage.jsx';
 import PartnerDashboardPage from './pages/partner/PartnerDashboardPage.jsx';
 import PartnerEarningsPage from './pages/partner/PartnerEarningsPage.jsx';
@@ -24,6 +25,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
+      <Route path="/terms" element={<TermsPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route

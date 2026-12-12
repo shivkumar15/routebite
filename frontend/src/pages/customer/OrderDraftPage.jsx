@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../../api/axios.js';
 import LocationPicker from '../../components/location/LocationPicker.jsx';
+import TermsDialogTrigger from '../../components/legal/TermsDialogTrigger.jsx';
 import { isCompleteLocation, locationToApiPayload } from '../../utils/location.js';
 
 const EMPTY_FORM = {
@@ -127,7 +128,12 @@ export default function OrderDraftPage() {
       }
       navigate('/orders', { replace: true });
     } catch (requestError) {
-      setError(requestError.response?.data?.error?.message ?? 'Could not save the food request.');
+      const apiError = requestError.response?.data?.error;
+      setError(
+        apiError?.details?.[0]?.message ??
+          apiError?.message ??
+          'Could not save the food request.',
+      );
     } finally {
       setBusy(false);
     }
@@ -212,6 +218,8 @@ export default function OrderDraftPage() {
           </label>
 
           {error ? <p className="form-error">{error}</p> : null}
+
+          <TermsDialogTrigger />
 
           <button className="primary-button" type="submit" disabled={busy}>
             {busy ? 'Saving…' : editing ? 'Save draft' : 'Create food request'}

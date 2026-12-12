@@ -790,6 +790,7 @@ Phase 12  Cancellation / recovery          ✅
 Phase 13  Admin operations                 ✅
 Phase 14  Ratings / reviews                ✅
 Phase 15  Full rehearsal / hardening       ✅
+Phase 17  Real-time customer-partner chat  ✅ (on feat/phase-17-realtime-chat)
 ```
 
 Approximate project state:

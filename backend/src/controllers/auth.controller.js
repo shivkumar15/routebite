@@ -35,7 +35,11 @@ export async function register(req, res, next) {
 
     res.status(201).json({
       success: true,
-      data: { user: result.user },
+      message: 'Account registered successfully.',
+      data: {
+        user: result.user,
+        welcomeEmailDelivery: result.welcomeEmailDelivery,
+      },
     });
   } catch (error) {
     next(error);
@@ -92,6 +96,9 @@ export async function requestEmailVerification(req, res, next) {
 
     res.status(200).json({
       success: true,
+      message: result.alreadyVerified
+        ? 'Email is already verified.'
+        : 'Verification OTP sent to your registered email.',
       data: result,
     });
   } catch (error) {
@@ -121,6 +128,9 @@ export async function requestPhoneVerification(req, res, next) {
 
     res.status(200).json({
       success: true,
+      message: result.alreadyVerified
+        ? 'Email is already verified.'
+        : 'Verification OTP sent to your registered email.',
       data: result,
     });
   } catch (error) {

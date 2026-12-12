@@ -41,8 +41,8 @@ export const partnerLocationValidators = [
     .toFloat(),
   body('accuracyMeters')
     .optional({ nullable: true })
-    .isFloat({ min: 0, max: 10000 })
-    .withMessage('Location accuracy must be between 0 and 10000 meters.')
+    .isFloat({ min: 0, max: 500000 })
+    .withMessage('Location accuracy must be between 0 and 500000 meters.')
     .toFloat(),
 ];
 

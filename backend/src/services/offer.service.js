@@ -19,6 +19,10 @@ import { Partner } from '../models/partner.model.js';
 import { Trip } from '../models/trip.model.js';
 import { getSocketServer } from '../socket/index.js';
 import { AppError } from '../utils/app-error.js';
+import {
+  emitChatConversationReady,
+  ensureConversationForAssignment,
+} from './chat.service.js';
 
 const DISPATCH_LEASE_MS = 5000;
 
@@ -386,6 +390,7 @@ export async function acceptOffer({ offerId, partnerId }, now = new Date()) {
   const session = await mongoose.startSession();
   let acceptedOffer = null;
   let assignedOrder = null;
+  let createdConversation = null;
   let losingPartnerIds = [];
   let deferredError = null;
   let matchingAttemptId = null;
@@ -551,6 +556,12 @@ export async function acceptOffer({ offerId, partnerId }, now = new Date()) {
         { $set: { status: OFFER_STATUS.CANCELLED, respondedAt: now } },
         { session },
       );
+
+      createdConversation = await ensureConversationForAssignment({
+        order: assignedOrder,
+        partner,
+        session,
+      });
     });
   } finally {
     await session.endSession();
@@ -577,6 +588,11 @@ export async function acceptOffer({ offerId, partnerId }, now = new Date()) {
   emitToCustomer(assignedOrder.customerId.toString(), 'order:assigned', {
     orderId: assignedOrder._id.toString(),
     status: ORDER_STATUS.ASSIGNED,
+  });
+
+  await emitChatConversationReady({
+    order: assignedOrder,
+    conversation: createdConversation,
   });
 
   return {

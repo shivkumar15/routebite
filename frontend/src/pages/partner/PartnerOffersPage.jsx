@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios.js';
 import { socket } from '../../socket/socket.js';
 
@@ -26,6 +26,7 @@ function detourText(offer) {
 }
 
 export default function PartnerOffersPage() {
+  const navigate = useNavigate();
   const [offers, setOffers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -107,7 +108,11 @@ export default function PartnerOffersPage() {
     try {
       const { data } = await api.post(`/partner/offers/${offerId}/${action}`);
       if (action === 'accept') {
-        setMessage(`You got the request. Order is now ${data.data.order.status}.`);
+        navigate('/partner', {
+          replace: true,
+          state: { justAcceptedOrderId: data.data.order.id },
+        });
+        return;
       } else {
         setMessage('Offer rejected. RouteBite can continue to the next candidate batch.');
       }

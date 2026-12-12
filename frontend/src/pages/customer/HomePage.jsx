@@ -38,6 +38,7 @@ export default function HomePage() {
         <nav className="home-nav__links" aria-label="Primary navigation">
           <a className="home-nav__link" href="#how-it-works">How it works</a>
           <a className="home-nav__link" href="#partners">For partners</a>
+          <Link className="home-nav__link" to="/terms">Terms</Link>
           {!user && <Link className="home-nav__link" to="/login">Sign in</Link>}
           <Link className="home-nav__account" to={primaryPath}>
             {user ? 'My account' : 'Get started'}
@@ -209,7 +210,10 @@ export default function HomePage() {
       <footer className="home-footer">
         <div className="home-container home-footer__inner">
           <BrandMark compact />
-          <span>Built around local food, real streets and useful routes.</span>
+          <span>
+            Built around local food, real streets and useful routes.{' '}
+            <Link className="home-nav__link" to="/terms">Terms &amp; Conditions</Link>
+          </span>
           <span className={`system-dot ${connected ? 'is-online' : ''}`}>
             {health.loading ? 'Checking system' : connected ? 'RouteBite system online' : 'Development system unavailable'}
           </span>

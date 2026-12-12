@@ -2,7 +2,7 @@
 
 > **Status:** IMPLEMENTED — owner inbox delivery and verification passed
 >
-> **Provider:** Resend
+> **Provider:** Google Cloud Console (Gmail API + OAuth2)
 >
 > **Normal product behavior:** verification code arrives in the account email inbox
 >
@@ -36,12 +36,12 @@ Account email OTP is separate from the customer-to-partner delivery handoff OTP.
 
 The application code already supports real inbox delivery:
 
-- `backend/src/services/email.service.js` sends the six-digit code through Resend;
+- `backend/src/services/email.service.js` sends the registration welcome email (`sendRegistrationWelcomeEmail`) and the six-digit verification OTP (`sendEmailVerificationOtp`) through the Gmail API using OAuth2;
 - `backend/src/services/auth.service.js` generates the code, stores only its hash, enforces five-minute expiry, cooldown and attempt limits;
 - `frontend/src/pages/customer/AccountPage.jsx` reports whether the code was sent by email or whether the development console fallback was used;
 - production rejects missing/failed email delivery instead of exposing an OTP in logs.
 
-If the code appears in the backend terminal, `RESEND_API_KEY` is missing or Resend rejected the request. That is a configuration/provider result, not the intended user experience.
+If the code appears in the backend terminal, one or more `GOOGLE_GMAIL_*` credentials are missing or Google rejected the OAuth2/Gmail API request. That is a configuration/provider result, not the intended user experience.
 
 ## Live evidence
 
@@ -51,29 +51,27 @@ This proves the initial owner-inbox path. It does not yet prove arbitrary-recipi
 
 ## Provider
 
-- Resend is the current transactional email provider.
-- `RESEND_API_KEY` is required for inbox delivery.
-- If Resend is not configured in development, the backend prints the email OTP to the terminal as an explicit development fallback.
+- Google Cloud Console (Gmail API with OAuth2 `https://www.googleapis.com/auth/gmail.send`) is the active transactional email provider.
+- `GOOGLE_GMAIL_CLIENT_ID`, `GOOGLE_GMAIL_CLIENT_SECRET`, `GOOGLE_GMAIL_REFRESH_TOKEN`, and `GOOGLE_GMAIL_USER` are required for inbox delivery.
+- `GOOGLE_GMAIL_FROM_NAME` sets the sender display name (defaults to `RouteBite`).
+- If Gmail credentials are not configured in development, the backend prints the email OTP to the terminal as an explicit development fallback.
 - Production must not fall back to console OTP.
-- `onboarding@resend.dev` can send only to the email address belonging to the Resend account.
-- Sending to arbitrary customers, partners or judges requires a verified RouteBite-owned domain/subdomain and a matching `RESEND_FROM_EMAIL` value.
+- Unlike Resend's unverified `onboarding@resend.dev` sender, Gmail API sends from `GOOGLE_GMAIL_USER` to any valid recipient email address.
+- If the Google Cloud OAuth consent screen is in **Testing** mode, refresh tokens expire after 7 days; publish the OAuth app to **In Production** for long-lived tokens.
 
 ## Environment configuration
 
 Local `backend/.env`:
 
 ```env
-RESEND_API_KEY=re_your_private_key
-RESEND_FROM_EMAIL=RouteBite <onboarding@resend.dev>
+GOOGLE_GMAIL_CLIENT_ID=your-oauth-client-id.apps.googleusercontent.com
+GOOGLE_GMAIL_CLIENT_SECRET=your-oauth-client-secret
+GOOGLE_GMAIL_REFRESH_TOKEN=your-oauth-refresh-token
+GOOGLE_GMAIL_USER=your-sender@gmail.com
+GOOGLE_GMAIL_FROM_NAME=RouteBite
 ```
 
-Never paste the API key into chat, commit it, expose it through the frontend, or place it in a `VITE_` variable.
-
-For an initial personal test, register RouteBite with the same email address used by the Resend account. For multi-user/judge testing, first verify a sending subdomain such as `notify.example.com`, then use a matching sender:
-
-```env
-RESEND_FROM_EMAIL=RouteBite <verify@notify.example.com>
-```
+Never paste OAuth secrets or refresh tokens into chat, commit them, expose them through the frontend, or place them in a `VITE_` variable.
 
 Restart the backend after changing `.env`.
 

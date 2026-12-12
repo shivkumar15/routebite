@@ -28,7 +28,7 @@
     "jsonwebtoken": "latest",
     "mongoose": "latest",
     "multer": "latest",
-    "resend": "latest",
+    "nodemailer": "^10.6.6",
     "socket.io": "latest"
   },
   "devDependencies": {

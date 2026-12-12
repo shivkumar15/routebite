@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/axios.js';
 import LocationPicker from '../../components/location/LocationPicker.jsx';
+import OrderChatWidget from '../../components/chat/OrderChatWidget.jsx';
 import ActiveDeliveryCard from '../../components/partner/ActiveDeliveryCard.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { isCompleteLocation, locationToApiPayload } from '../../utils/location.js';
@@ -22,22 +23,39 @@ function getBrowserLocation({ maximumAge = 15000 } = {}) {
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        resolve({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracyMeters: position.coords.accuracy,
-        });
-      },
-      (error) => reject(new Error(error.message || 'Could not access your location.')),
-      {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge,
-      },
-    );
+    function readPosition(highAccuracy) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          resolve({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracyMeters: position.coords.accuracy,
+          });
+        },
+        (error) => {
+          if (highAccuracy && (error?.code === 2 || error?.code === 3)) {
+            readPosition(false);
+            return;
+          }
+          reject(new Error(error.message || 'Could not access your location.'));
+        },
+        {
+          enableHighAccuracy: highAccuracy,
+          timeout: highAccuracy ? 8000 : 12000,
+          maximumAge,
+        },
+      );
+    }
+
+    readPosition(true);
   });
+}
+
+function hasFreshServerLocation(operational) {
+  const updatedAt = operational?.currentLocation?.updatedAt;
+  if (!updatedAt) return false;
+  const ageMs = Date.now() - new Date(updatedAt).getTime();
+  return Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= 240_000;
 }
 
 function formatDate(value) {
@@ -56,12 +74,18 @@ export default function PartnerDashboardPage() {
   const { refreshSession } = useAuth();
   const [operational, setOperational] = useState(null);
   const [activeOrder, setActiveOrder] = useState(null);
+  const [completedChatOrder, setCompletedChatOrder] = useState(null);
   const [trips, setTrips] = useState([]);
   const [tripForm, setTripForm] = useState(createEmptyTripForm);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [availabilityError, setAvailabilityError] = useState('');
+  const [showManualLocation, setShowManualLocation] = useState(false);
+  const [usingManualLocation, setUsingManualLocation] = useState(false);
+  const [manualCoords, setManualCoords] = useState({ latitude: '', longitude: '' });
+  const [tripError, setTripError] = useState('');
   const [trackingIssue, setTrackingIssue] = useState('');
   const [availabilityLocationIssue, setAvailabilityLocationIssue] = useState('');
 
@@ -80,6 +104,9 @@ export default function PartnerDashboardPage() {
       ]);
       setOperational(operationalResponse.data.data.partner);
       setActiveOrder(activeOrderResponse.data.data.order);
+      if (activeOrderResponse.data.data.order) {
+        setCompletedChatOrder(null);
+      }
       setTrips(tripsResponse.data.data.trips);
     } catch (requestError) {
       setError(
@@ -105,7 +132,13 @@ export default function PartnerDashboardPage() {
 
     async function pushAvailableLocation() {
       try {
-        const location = await getBrowserLocation({ maximumAge: 3000 });
+        const location =
+          usingManualLocation && operational?.currentLocation
+            ? {
+                latitude: operational.currentLocation.latitude,
+                longitude: operational.currentLocation.longitude,
+              }
+            : await getBrowserLocation({ maximumAge: 3000 });
         const { data } = await api.put('/partner/location', location);
         if (!active) return;
         setOperational(data.data.partner);
@@ -126,7 +159,7 @@ export default function PartnerDashboardPage() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [operational?.availabilityStatus, activeOrder?.id]);
+  }, [operational?.availabilityStatus, activeOrder?.id, usingManualLocation]);
 
   useEffect(() => {
     if (activeOrder?.status !== 'OUT_FOR_DELIVERY') {
@@ -188,14 +221,55 @@ export default function PartnerDashboardPage() {
   async function handleLocationRefresh() {
     setBusy('location');
     setError('');
+    setAvailabilityError('');
     setMessage('');
+    setUsingManualLocation(false);
     try {
       await saveCurrentLocation();
+      setShowManualLocation(false);
     } catch (locationError) {
-      setError(
-        locationError.response?.data?.error?.message ??
-          locationError.message ??
-          'Could not update your location.',
+      const apiError = locationError.response?.data?.error;
+      const msg =
+        apiError?.details?.[0]?.message ??
+        apiError?.message ??
+        locationError.message ??
+        'Could not update your location.';
+      setAvailabilityError(msg);
+      setShowManualLocation(true);
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function handleManualLocationSave(event) {
+    event.preventDefault();
+    const latitude = Number(manualCoords.latitude);
+    const longitude = Number(manualCoords.longitude);
+
+    if (
+      !Number.isFinite(latitude) ||
+      latitude < -90 ||
+      latitude > 90 ||
+      !Number.isFinite(longitude) ||
+      longitude < -180 ||
+      longitude > 180
+    ) {
+      setAvailabilityError('Enter valid latitude (-90 to 90) and longitude (-180 to 180).');
+      return;
+    }
+
+    setBusy('location');
+    setAvailabilityError('');
+    try {
+      const { data } = await api.put('/partner/location', { latitude, longitude });
+      setOperational(data.data.partner);
+      setUsingManualLocation(true);
+      setShowManualLocation(false);
+      setMessage('Manual location saved. You can now go available.');
+    } catch (requestError) {
+      setAvailabilityError(
+        requestError.response?.data?.error?.message ??
+          'Could not save manual location.',
       );
     } finally {
       setBusy('');
@@ -205,11 +279,22 @@ export default function PartnerDashboardPage() {
   async function handleAvailability(status) {
     setBusy('availability');
     setError('');
+    setAvailabilityError('');
     setMessage('');
 
     try {
       if (status === 'AVAILABLE_NOW') {
-        await saveCurrentLocation({ quiet: true });
+        const keepManual = usingManualLocation && hasFreshServerLocation(operational);
+        if (!keepManual) {
+          try {
+            await saveCurrentLocation({ quiet: true });
+          } catch (locationError) {
+            if (!hasFreshServerLocation(operational)) {
+              setShowManualLocation(true);
+              throw locationError;
+            }
+          }
+        }
       }
 
       const { data } = await api.patch('/partner/availability', { status });
@@ -221,8 +306,10 @@ export default function PartnerDashboardPage() {
           : 'You are offline. RouteBite will not match new nearby requests to you.',
       );
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.error?.message ??
+      const apiError = requestError.response?.data?.error;
+      setAvailabilityError(
+        apiError?.details?.[0]?.message ??
+          apiError?.message ??
           requestError.message ??
           'Could not change availability.',
       );
@@ -235,19 +322,38 @@ export default function PartnerDashboardPage() {
     event.preventDefault();
     setBusy('create-trip');
     setError('');
+    setTripError('');
     setMessage('');
 
     try {
       if (!isCompleteLocation(tripForm.origin) || !isCompleteLocation(tripForm.destination)) {
-        setError('Select both trip origin and destination, including clear location names.');
-        setBusy('');
+        setTripError('Select both trip origin and destination, including location coordinates and names.');
+        return;
+      }
+
+      if (
+        tripForm.origin.label.trim().length < 2 ||
+        tripForm.destination.label.trim().length < 2
+      ) {
+        setTripError('Origin and destination names must be at least 2 characters.');
+        return;
+      }
+
+      const departureDate = new Date(tripForm.scheduledDepartureAt);
+      if (!tripForm.scheduledDepartureAt || !Number.isFinite(departureDate.getTime())) {
+        setTripError('Choose a valid future departure date and time.');
+        return;
+      }
+
+      if (departureDate.getTime() <= Date.now()) {
+        setTripError('Scheduled departure time must be in the future.');
         return;
       }
 
       const payload = {
         origin: locationToApiPayload(tripForm.origin),
         destination: locationToApiPayload(tripForm.destination),
-        scheduledDepartureAt: new Date(tripForm.scheduledDepartureAt).toISOString(),
+        scheduledDepartureAt: departureDate.toISOString(),
         departureFlexMinutes: Number(tripForm.departureFlexMinutes),
       };
 
@@ -256,9 +362,10 @@ export default function PartnerDashboardPage() {
       setTripForm(createEmptyTripForm());
       setMessage('Trip scheduled. It is separate from Available Now supply.');
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.error?.message ??
-          'Could not schedule this trip.',
+      const apiError = requestError.response?.data?.error;
+      const detailMessage = apiError?.details?.[0]?.message;
+      setTripError(
+        detailMessage ?? apiError?.message ?? 'Could not schedule this trip.',
       );
     } finally {
       setBusy('');
@@ -306,6 +413,7 @@ export default function PartnerDashboardPage() {
 
   const isAvailable = operational?.availabilityStatus === 'AVAILABLE_NOW';
   const handlingDelivery = Boolean(activeOrder);
+  const chatOrder = activeOrder ?? completedChatOrder;
 
   return (
     <main className="partner-workspace">
@@ -335,7 +443,11 @@ export default function PartnerDashboardPage() {
       ) : null}
       {trackingIssue ? <p className="form-error partner-flash">Tracking: {trackingIssue}</p> : null}
 
-      <ActiveDeliveryCard order={activeOrder} onOrderChange={setActiveOrder} />
+      <ActiveDeliveryCard
+        order={activeOrder}
+        onOrderChange={setActiveOrder}
+        onCompleted={(completed) => setCompletedChatOrder(completed)}
+      />
 
       <section className="partner-mode-grid">
         <article className={`partner-mode-card ${isAvailable ? 'is-live' : ''}`}>
@@ -391,7 +503,49 @@ export default function PartnerDashboardPage() {
             >
               {busy === 'location' ? 'Locating…' : 'Refresh location'}
             </button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={busy === 'location'}
+              onClick={() => setShowManualLocation((open) => !open)}
+            >
+              {showManualLocation ? 'Hide manual location' : 'Set coordinates'}
+            </button>
           </div>
+
+          {availabilityError ? (
+            <p className="form-error" role="alert">{availabilityError}</p>
+          ) : null}
+
+          {showManualLocation ? (
+            <form className="coordinate-grid" onSubmit={handleManualLocationSave}>
+              <label>
+                Latitude
+                <input
+                  type="number"
+                  step="any"
+                  value={manualCoords.latitude}
+                  onChange={(e) => setManualCoords({ ...manualCoords, latitude: e.target.value })}
+                  placeholder="25.4358"
+                  required
+                />
+              </label>
+              <label>
+                Longitude
+                <input
+                  type="number"
+                  step="any"
+                  value={manualCoords.longitude}
+                  onChange={(e) => setManualCoords({ ...manualCoords, longitude: e.target.value })}
+                  placeholder="81.8463"
+                  required
+                />
+              </label>
+              <button className="secondary-button" type="submit" disabled={busy === 'location'}>
+                Save manual coordinates
+              </button>
+            </form>
+          ) : null}
 
           {handlingDelivery ? (
             <p className="partner-mode-note">Complete the accepted delivery before going Available Now again.</p>
@@ -465,7 +619,10 @@ export default function PartnerDashboardPage() {
               <input
                 type="datetime-local"
                 value={tripForm.scheduledDepartureAt}
-                onChange={(event) => setTripForm({ ...tripForm, scheduledDepartureAt: event.target.value })}
+                onChange={(event) => {
+                  setTripError('');
+                  setTripForm({ ...tripForm, scheduledDepartureAt: event.target.value });
+                }}
                 required
                 disabled={handlingDelivery}
               />
@@ -485,6 +642,8 @@ export default function PartnerDashboardPage() {
               </select>
             </label>
           </div>
+
+          {tripError ? <p className="form-error" role="alert">{tripError}</p> : null}
 
           <button className="primary-button trip-submit-button" type="submit" disabled={busy === 'create-trip' || handlingDelivery}>
             {busy === 'create-trip' ? 'Scheduling…' : handlingDelivery ? 'Finish active delivery first' : 'Publish this route'}
@@ -548,6 +707,14 @@ export default function PartnerDashboardPage() {
           </div>
         )}
       </section>
+
+      {chatOrder ? (
+        <OrderChatWidget
+          orderId={chatOrder.id}
+          orderStatus={chatOrder.status}
+          autoOpenOnReady
+        />
+      ) : null}
     </main>
   );
 }

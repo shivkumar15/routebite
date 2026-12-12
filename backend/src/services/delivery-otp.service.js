@@ -9,6 +9,10 @@ import { PartnerEarning } from '../models/partner-earning.model.js';
 import { Partner } from '../models/partner.model.js';
 import { getSocketServer } from '../socket/index.js';
 import { AppError } from '../utils/app-error.js';
+import {
+  closeConversationsForOrder,
+  emitChatConversationsClosed,
+} from './chat.service.js';
 
 function emitToUser(userId, eventName, payload) {
   if (!userId) return;
@@ -160,6 +164,7 @@ export async function generateCustomerDeliveryOtp({ customerId, orderId }, now =
 export async function verifyDeliveryOtpAndComplete({ partnerId, otp }, now = new Date()) {
   const session = await mongoose.startSession();
   let completed = null;
+  let closedConversations = [];
   let customerId = null;
   let partnerUserId = null;
   let deferredError = null;
@@ -316,6 +321,13 @@ export async function verifyDeliveryOtpAndComplete({ partnerId, otp }, now = new
         completedAt: completedOrder.completedAt,
         earningPaise: baseEarningPaise,
       };
+
+      closedConversations = await closeConversationsForOrder({
+        orderId: completedOrder._id,
+        reason: 'ORDER_COMPLETED',
+        now,
+        session,
+      });
     });
   } finally {
     await session.endSession();
@@ -337,6 +349,7 @@ export async function verifyDeliveryOtpAndComplete({ partnerId, otp }, now = new
   };
   emitToUser(customerId, 'order:completed', event);
   emitToUser(partnerUserId, 'order:completed', event);
+  emitChatConversationsClosed(closedConversations);
 
   return completed;
 }

@@ -5,6 +5,7 @@ import { PARTNER_VERIFICATION_STATUS } from '../constants/partner.constants.js';
 import { env } from '../config/env.js';
 import { Partner } from '../models/partner.model.js';
 import { User } from '../models/user.model.js';
+import { registerChatSocketHandlers } from './chat.socket.js';
 
 let ioInstance = null;
 
@@ -43,9 +44,19 @@ async function resolveSocketAuth(socket) {
 }
 
 export function createSocketServer(httpServer) {
+  const allowedOrigins = env.clientOrigin
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   const io = new Server(httpServer, {
     cors: {
-      origin: env.clientOrigin,
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin ${origin} is not allowed by CORS`));
+      },
       credentials: true,
     },
   });
@@ -68,6 +79,8 @@ export function createSocketServer(httpServer) {
       connectedAt: new Date().toISOString(),
       authenticated: Boolean(auth?.userId),
     });
+
+    registerChatSocketHandlers(io, socket);
   });
 
   ioInstance = io;

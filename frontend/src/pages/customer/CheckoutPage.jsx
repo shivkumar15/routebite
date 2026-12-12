@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../../api/axios.js';
 import LiveTrackingCard from '../../components/customer/LiveTrackingCard.jsx';
+import OrderChatWidget from '../../components/chat/OrderChatWidget.jsx';
+import TermsDialogTrigger from '../../components/legal/TermsDialogTrigger.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { socket } from '../../socket/socket.js';
 
@@ -638,9 +640,12 @@ export default function CheckoutPage() {
         {error ? <p className="form-error">{error}</p> : null}
 
         {!confirmed && payable ? (
-          <button className="primary-button checkout-pay-button" type="button" disabled={busy} onClick={handlePay}>
-            {busy ? 'Preparing test checkout…' : `Pay & Find Partner · ${formatMoney(pricing.estimatedCustomerTotalPaise)}`}
-          </button>
+          <>
+            <TermsDialogTrigger />
+            <button className="primary-button checkout-pay-button" type="button" disabled={busy} onClick={handlePay}>
+              {busy ? 'Preparing test checkout…' : `Pay & Find Partner · ${formatMoney(pricing.estimatedCustomerTotalPaise)}`}
+            </button>
+          </>
         ) : null}
 
         {canCancel ? (
@@ -653,6 +658,12 @@ export default function CheckoutPage() {
           <p className="form-error">This order is not currently payable.</p>
         ) : null}
       </section>
+
+      <OrderChatWidget
+        orderId={orderId}
+        orderStatus={order?.status}
+        autoOpenOnReady
+      />
     </main>
   );
 }

@@ -10,6 +10,7 @@ import {
   verifyPhoneVerification,
 } from '../controllers/auth.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
+import { createRateLimiter } from '../middleware/security.middleware.js';
 import { validateRequest } from '../middleware/validate.middleware.js';
 import {
   emailOtpValidators,
@@ -19,15 +20,26 @@ import {
 } from '../validators/auth.validators.js';
 
 const router = Router();
+const authRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyPrefix: 'auth',
+});
+const otpRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyPrefix: 'auth-otp',
+});
 
-router.post('/register', registerValidators, validateRequest, register);
-router.post('/login', loginValidators, validateRequest, login);
+router.post('/register', authRateLimiter, registerValidators, validateRequest, register);
+router.post('/login', authRateLimiter, loginValidators, validateRequest, login);
 router.post('/logout', logout);
 router.get('/me', requireAuth, me);
 
-router.post('/email-otp/request', requireAuth, requestEmailVerification);
+router.post('/email-otp/request', otpRateLimiter, requireAuth, requestEmailVerification);
 router.post(
   '/email-otp/verify',
+  otpRateLimiter,
   requireAuth,
   emailOtpValidators,
   validateRequest,

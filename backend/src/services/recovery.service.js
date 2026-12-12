@@ -17,6 +17,10 @@ import { Order } from '../models/order.model.js';
 import { Partner } from '../models/partner.model.js';
 import { getSocketServer } from '../socket/index.js';
 import { AppError } from '../utils/app-error.js';
+import {
+  closeConversationsForOrder,
+  emitChatConversationsClosed,
+} from './chat.service.js';
 import { startOrDeferMatching } from './matching-orchestration.service.js';
 
 function emitToCustomer(customerId, eventName, payload) {
@@ -59,6 +63,7 @@ export async function cancelCustomerOrder({ customerId, orderId, reason }, now =
   const session = await mongoose.startSession();
   let result = null;
   let partnerUserId = null;
+  let closedConversations = [];
 
   try {
     await session.withTransaction(async () => {
@@ -119,6 +124,12 @@ export async function cancelCustomerOrder({ customerId, orderId, reason }, now =
       );
 
       result = order;
+      closedConversations = await closeConversationsForOrder({
+        orderId: order._id,
+        reason: 'ORDER_CANCELLED',
+        now,
+        session,
+      });
     });
   } finally {
     await session.endSession();
@@ -135,6 +146,7 @@ export async function cancelCustomerOrder({ customerId, orderId, reason }, now =
   };
   emitToCustomer(result.customerId.toString(), 'order:cancelled', payload);
   emitToPartnerUser(partnerUserId, 'order:cancelled', payload);
+  emitChatConversationsClosed(closedConversations);
 
   return result;
 }
@@ -144,6 +156,7 @@ export async function reportPartnerCannotComplete({ partnerId, reason }, now = n
   let result = null;
   let partnerUserId = null;
   let shouldRematch = false;
+  let closedConversations = [];
 
   try {
     await session.withTransaction(async () => {
@@ -214,6 +227,12 @@ export async function reportPartnerCannotComplete({ partnerId, reason }, now = n
         { session },
       );
       await cancelPendingOffers(order._id, now, session);
+      closedConversations = await closeConversationsForOrder({
+        orderId: order._id,
+        reason: shouldRematch ? 'PARTNER_REMATCHED' : 'ADMIN_REVIEW_REQUIRED',
+        now,
+        session,
+      });
       result = order;
     });
   } finally {
@@ -236,6 +255,7 @@ export async function reportPartnerCannotComplete({ partnerId, reason }, now = n
     initialPayload,
   );
   emitToPartnerUser(partnerUserId, 'order:released', initialPayload);
+  emitChatConversationsClosed(closedConversations);
 
   let matching = null;
   if (shouldRematch) {

@@ -1,5 +1,11 @@
 import { Router } from 'express';
 import { customerDemoLedger } from '../controllers/accounting.controller.js';
+import {
+  detail as chatDetail,
+  listMessages as chatListMessages,
+  markRead as chatMarkRead,
+  sendMessage as chatSendMessage,
+} from '../controllers/chat.controller.js';
 import { approvePrice, rejectPrice } from '../controllers/delivery.controller.js';
 import { generateDeliveryOtp } from '../controllers/delivery-otp.controller.js';
 import { detail as matchingDetail } from '../controllers/matching.controller.js';
@@ -13,7 +19,13 @@ import { create as createRating, detail as ratingDetail } from '../controllers/r
 import { cancelCustomer } from '../controllers/recovery.controller.js';
 import { customerTracking } from '../controllers/tracking.controller.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
+import { createRateLimiter } from '../middleware/security.middleware.js';
 import { validateRequest } from '../middleware/validate.middleware.js';
+import {
+  chatMessagesQueryValidators,
+  chatOrderIdValidators,
+  sendChatMessageValidators,
+} from '../validators/chat.validators.js';
 import { orderDraftValidators, orderIdValidators } from '../validators/order.validators.js';
 import {
   createPaymentValidators,
@@ -24,6 +36,11 @@ import { ratingValidators } from '../validators/rating.validators.js';
 import { recoveryReasonValidators } from '../validators/recovery.validators.js';
 
 const router = Router();
+const chatMessageRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 40,
+  keyPrefix: 'chat-message',
+});
 
 router.use(requireAuth);
 
@@ -33,6 +50,21 @@ router.post('/:orderId/payment', createPaymentValidators, validateRequest, creat
 router.get('/:orderId/payment', paymentStatusValidators, validateRequest, paymentStatus);
 router.post('/:orderId/payment/verify', verifyPaymentValidators, validateRequest, verifyPayment);
 router.get('/:orderId/matching', orderIdValidators, validateRequest, matchingDetail);
+router.get('/:orderId/chat', chatOrderIdValidators, validateRequest, chatDetail);
+router.get(
+  '/:orderId/chat/messages',
+  chatMessagesQueryValidators,
+  validateRequest,
+  chatListMessages,
+);
+router.post(
+  '/:orderId/chat/messages',
+  chatMessageRateLimiter,
+  sendChatMessageValidators,
+  validateRequest,
+  chatSendMessage,
+);
+router.post('/:orderId/chat/read', chatOrderIdValidators, validateRequest, chatMarkRead);
 router.get('/:orderId/tracking', orderIdValidators, validateRequest, customerTracking);
 router.get('/:orderId/demo-ledger', orderIdValidators, validateRequest, customerDemoLedger);
 router.get('/:orderId/rating', orderIdValidators, validateRequest, ratingDetail);

@@ -5,7 +5,10 @@ import { User } from '../models/user.model.js';
 import { USER_ROLES, AUTH_TOKEN_TTL } from '../constants/auth.constants.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/app-error.js';
-import { sendEmailVerificationOtp } from './email.service.js';
+import {
+  sendEmailVerificationOtp,
+  sendRegistrationWelcomeEmail,
+} from './email.service.js';
 
 const BCRYPT_ROUNDS = 12;
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -129,9 +132,21 @@ export async function registerUser({ name, email, phone, password }) {
     throw error;
   }
 
+  let welcomeEmailDelivery = 'failed';
+  try {
+    const emailResult = await sendRegistrationWelcomeEmail({
+      email: user.email,
+      name: user.name,
+    });
+    welcomeEmailDelivery = emailResult.delivery;
+  } catch (error) {
+    console.warn('Welcome email could not be sent after registration:', error?.message);
+  }
+
   return {
     user: toSafeUser(user),
     token: signAuthToken(user),
+    welcomeEmailDelivery,
   };
 }
 
@@ -159,9 +174,21 @@ export async function loginUser({ emailOrPhone, password }) {
     });
   }
 
+  let welcomeEmailDelivery = 'failed';
+  try {
+    const emailResult = await sendRegistrationWelcomeEmail({
+      email: user.email,
+      name: user.name,
+    });
+    welcomeEmailDelivery = emailResult.delivery;
+  } catch (error) {
+    console.warn('Welcome email could not be sent after registration:', error?.message);
+  }
+
   return {
     user: toSafeUser(user),
     token: signAuthToken(user),
+    welcomeEmailDelivery,
   };
 }
 

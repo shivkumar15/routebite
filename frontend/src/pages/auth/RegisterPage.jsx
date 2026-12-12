@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
+import '../../styles/terms.css';
 
 export default function RegisterPage() {
   const { user, register } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -14,6 +16,12 @@ export default function RegisterPage() {
   async function handleSubmit(event) {
     event.preventDefault();
     setError('');
+
+    if (!acceptedTerms) {
+      setError('Please accept the Terms & Conditions to create an account.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -69,6 +77,22 @@ export default function RegisterPage() {
               onChange={update('password')}
               required
             />
+          </label>
+
+          <label className="terms-checkbox-row">
+            <input
+              type="checkbox"
+              checked={acceptedTerms}
+              onChange={(event) => setAcceptedTerms(event.target.checked)}
+              required
+            />
+            <span>
+              I agree to the{' '}
+              <Link to="/terms" target="_blank" rel="noreferrer">
+                Terms &amp; Conditions
+              </Link>
+              , including the unregistered-shop food quality, freshness, and taste disclaimer.
+            </span>
           </label>
 
           {error ? <p className="form-error">{error}</p> : null}

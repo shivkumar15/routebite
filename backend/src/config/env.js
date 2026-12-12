@@ -19,9 +19,12 @@ export const env = {
     apiKey: process.env.CLOUDINARY_API_KEY ?? '',
     apiSecret: process.env.CLOUDINARY_API_SECRET ?? '',
   },
-  resend: {
-    apiKey: process.env.RESEND_API_KEY ?? '',
-    fromEmail: process.env.RESEND_FROM_EMAIL ?? 'RouteBite <onboarding@resend.dev>',
+  gmail: {
+    clientId: process.env.GOOGLE_GMAIL_CLIENT_ID ?? '',
+    clientSecret: process.env.GOOGLE_GMAIL_CLIENT_SECRET ?? '',
+    refreshToken: process.env.GOOGLE_GMAIL_REFRESH_TOKEN ?? '',
+    senderEmail: process.env.GOOGLE_GMAIL_USER ?? '',
+    fromName: process.env.GOOGLE_GMAIL_FROM_NAME ?? 'RouteBite',
   },
   razorpay: {
     keyId: process.env.RAZORPAY_KEY_ID ?? '',

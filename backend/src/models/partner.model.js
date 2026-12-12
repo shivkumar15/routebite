@@ -108,7 +108,7 @@ const partnerSchema = new mongoose.Schema(
       type: Number,
       default: null,
       min: 0,
-      max: 10000,
+      max: 500000,
     },
     locationUpdatedAt: {
       type: Date,
