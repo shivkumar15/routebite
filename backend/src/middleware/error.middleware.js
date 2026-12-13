@@ -16,7 +16,12 @@ export function errorHandler(error, req, res, next) {
     success: false,
     error: {
       code: error.code ?? 'INTERNAL_SERVER_ERROR',
-      message: statusCode >= 500 ? 'Something went wrong.' : error.message,
+      message:
+      statusCode >= 500
+    ? process.env.NODE_ENV === 'production'
+      ? 'Something went wrong.'
+      : `Something went wrong: ${error.name}: ${error.message}`
+    : error.message,
       details: error.details ?? null,
       requestId: req.requestId ?? null,
     },

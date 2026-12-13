@@ -35,6 +35,7 @@ function getBrowserLocation({ maximumAge = 15000 } = {}) {
         (error) => {
           if (highAccuracy && (error?.code === 2 || error?.code === 3)) {
             readPosition(false);
+            console.log(error)
             return;
           }
           reject(new Error(error.message || 'Could not access your location.'));
