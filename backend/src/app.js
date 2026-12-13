@@ -23,17 +23,24 @@ const frontendIndexPath = path.join(frontendDistDir, 'index.html');
 const app = express();
 const allowedOrigins = env.clientOrigin
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
+const serveFrontendDist =
+  env.nodeEnv === 'production' && fs.existsSync(frontendIndexPath);
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(securityHeaders);
 
+if (serveFrontendDist) {
+  app.use(express.static(frontendDistDir));
+}
+
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
+      const normalizedOrigin = origin?.replace(/\/+$/, '');
+      if (!normalizedOrigin || allowedOrigins.includes(normalizedOrigin)) {
         return callback(null, true);
       }
       return callback(new Error(`Origin ${origin} is not allowed by CORS`));
@@ -60,8 +67,7 @@ app.use('/api/v1/partner', partnerRoutes);
 app.use('/api/v1/orders', orderRoutes);
 app.use('/api/v1/admin', adminRoutes);
 
-if (env.nodeEnv === 'production' && fs.existsSync(frontendIndexPath)) {
-  app.use(express.static(frontendDistDir));
+if (serveFrontendDist) {
   app.get(/^\/(?!api(?:\/|$)|socket\.io(?:\/|$)).*/, (_req, res) => {
     res.sendFile(frontendIndexPath);
   });
