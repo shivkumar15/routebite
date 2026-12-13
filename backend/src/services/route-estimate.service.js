@@ -47,7 +47,7 @@ export async function estimateRoute(points) {
   }
 
   if (!env.googleMaps.apiKey) {
-    if (env.nodeEnv === 'production') {
+    if (env.nodeEnv === 'production' && !env.allowDevFallbacks) {
       throw new AppError('Google Maps routing is not configured.', {
         statusCode: 503,
         code: 'ROUTING_PROVIDER_NOT_CONFIGURED',
@@ -97,7 +97,7 @@ export async function estimateRoute(points) {
       source: 'GOOGLE_ROUTES',
     };
   } catch (error) {
-    if (env.nodeEnv !== 'production') {
+    if (env.nodeEnv !== 'production' || env.allowDevFallbacks) {
       return approximateRoute(points);
     }
 

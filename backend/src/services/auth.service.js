@@ -291,7 +291,7 @@ export async function verifyEmailOtp({ userId, otp }) {
 }
 
 export async function requestPhoneOtp(userId) {
-  if (env.nodeEnv === 'production') {
+  if (env.nodeEnv === 'production' && !env.allowDevFallbacks) {
     throw new AppError('SMS delivery is not configured yet.', {
       statusCode: 503,
       code: 'SMS_PROVIDER_NOT_CONFIGURED',
