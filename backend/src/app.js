@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
@@ -12,12 +15,18 @@ import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/error.middleware.js';
 import { securityHeaders } from './middleware/security.middleware.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const frontendDistDir = path.resolve(__dirname, '../../frontend/dist');
+const frontendIndexPath = path.join(frontendDistDir, 'index.html');
+
 const app = express();
 const allowedOrigins = env.clientOrigin
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(securityHeaders);
 
@@ -50,6 +59,13 @@ app.use('/api/v1/uploads', uploadRoutes);
 app.use('/api/v1/partner', partnerRoutes);
 app.use('/api/v1/orders', orderRoutes);
 app.use('/api/v1/admin', adminRoutes);
+
+if (env.nodeEnv === 'production' && fs.existsSync(frontendIndexPath)) {
+  app.use(express.static(frontendDistDir));
+  app.get(/^\/(?!api(?:\/|$)|socket\.io(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(frontendIndexPath);
+  });
+}
 
 app.use(notFound);
 app.use(errorHandler);
