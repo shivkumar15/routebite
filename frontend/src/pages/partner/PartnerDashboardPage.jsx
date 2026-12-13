@@ -131,15 +131,18 @@ export default function PartnerDashboardPage() {
 
     let active = true;
 
+    // Capture current coordinates at effect-run time so the closure is never stale.
+    const manualCoordSnapshot =
+      usingManualLocation && operational?.currentLocation
+        ? {
+            latitude: operational.currentLocation.latitude,
+            longitude: operational.currentLocation.longitude,
+          }
+        : null;
+
     async function pushAvailableLocation() {
       try {
-        const location =
-          usingManualLocation && operational?.currentLocation
-            ? {
-                latitude: operational.currentLocation.latitude,
-                longitude: operational.currentLocation.longitude,
-              }
-            : await getBrowserLocation({ maximumAge: 3000 });
+        const location = manualCoordSnapshot ?? await getBrowserLocation({ maximumAge: 3000 });
         const { data } = await api.put('/partner/location', location);
         if (!active) return;
         setOperational(data.data.partner);
@@ -154,13 +157,21 @@ export default function PartnerDashboardPage() {
       }
     }
 
+    // Push immediately so the first tick doesn't wait 15 s.
+    pushAvailableLocation();
     const timer = window.setInterval(pushAvailableLocation, 15000);
 
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [operational?.availabilityStatus, activeOrder?.id, usingManualLocation]);
+  }, [
+    operational?.availabilityStatus,
+    operational?.currentLocation?.latitude,
+    operational?.currentLocation?.longitude,
+    activeOrder?.id,
+    usingManualLocation,
+  ]);
 
   useEffect(() => {
     if (activeOrder?.status !== 'OUT_FOR_DELIVERY') {
@@ -169,10 +180,26 @@ export default function PartnerDashboardPage() {
     }
 
     let active = true;
+    // Tracks consecutive geolocation failures so we can surface a clear message
+    // without spamming the API when GPS is unavailable.
+    let geoFailures = 0;
 
     async function pushDeliveryLocation() {
+      let location;
       try {
-        const location = await getBrowserLocation({ maximumAge: 3000 });
+        location = await getBrowserLocation({ maximumAge: 3000 });
+        geoFailures = 0;
+      } catch (geoError) {
+        geoFailures += 1;
+        if (!active) return;
+        setTrackingIssue(
+          `Live location unavailable (${geoError.message ?? 'geolocation error'}). Retrying…`,
+        );
+        // Skip the API call — we have no coordinates to send.
+        return;
+      }
+
+      try {
         const { data } = await api.put('/partner/active-order/location', location);
         if (!active) return;
         const latest = data.data.tracking.location;
@@ -192,11 +219,11 @@ export default function PartnerDashboardPage() {
           );
         }
         setTrackingIssue('');
-      } catch (locationError) {
+      } catch (apiError) {
         if (!active) return;
         setTrackingIssue(
-          locationError.response?.data?.error?.message ??
-            locationError.message ??
+          apiError.response?.data?.error?.message ??
+            apiError.message ??
             'Live delivery location could not be updated.',
         );
       }
