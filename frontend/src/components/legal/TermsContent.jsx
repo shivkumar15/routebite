@@ -139,13 +139,6 @@ export default function TermsContent() {
           </p>
         </section>
       </article>
-
-      <p className="terms-footer-note">
-        <strong>Disclaimer:</strong> This Terms &amp; Conditions page is tailored to RouteBite&apos;s
-        intermediary and unregistered-vendor delivery model. Before launching commercially to
-        the public, have a qualified legal professional review these terms against local
-        food-safety (FSSAI), consumer-protection, and intermediary regulations.
-      </p>
     </>
   );
 }

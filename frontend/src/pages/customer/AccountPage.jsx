@@ -27,7 +27,7 @@ export default function AccountPage() {
       setMessage(
         data.data.delivery === 'email'
           ? `Verification code sent to ${user.email}.`
-          : 'Development fallback active. Check the backend terminal for the 6-digit email OTP.',
+          : 'Verification code generated.',
       );
     } catch (requestError) {
       setError(requestError.response?.data?.error?.message ?? 'Could not send a verification code.');

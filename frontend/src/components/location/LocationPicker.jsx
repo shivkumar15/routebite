@@ -238,15 +238,14 @@ export default function LocationPicker({
         </div>
       ) : (
         <div className="location-provider-notice" role="status">
-          <strong>Map search is not configured in this environment.</strong>
-          <span>Current location still works. Development coordinates are available below until the browser key is added.</span>
+          <strong>Map search is unavailable.</strong>
+          <span>Use current location or enter coordinates below.</span>
         </div>
       )}
 
       {allowDevelopmentFallback ? (
         <details className="location-development-controls">
-          <summary>Development location controls</summary>
-          <p>Use only while map search is being configured or tested.</p>
+          <summary>Enter coordinates manually</summary>
           <div className="coordinate-grid">
             <label>
               Latitude

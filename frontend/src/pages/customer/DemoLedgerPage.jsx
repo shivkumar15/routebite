@@ -60,7 +60,7 @@ export default function DemoLedgerPage() {
       <section className="ledger-card">
         <header className="ledger-header">
           <div>
-            <p className="eyebrow">RouteBite demo accounting</p>
+            <p className="eyebrow">Order accounting</p>
             <h1>Financial breakdown</h1>
             <p>Order #{String(orderId).slice(-6).toUpperCase()}</p>
           </div>
@@ -69,11 +69,6 @@ export default function DemoLedgerPage() {
             <Link className="secondary-link" to="/orders">My requests</Link>
           </div>
         </header>
-
-        <div className="demo-accounting-warning">
-          <strong>Prototype ledger only</strong>
-          <p>{ledger.note}</p>
-        </div>
 
         <div className="ledger-status-row">
           <span>Order outcome</span>
@@ -89,31 +84,27 @@ export default function DemoLedgerPage() {
 
         <section className="ledger-section">
           <div className="ledger-section-heading">
-            <div><p className="eyebrow">Customer side</p><h2>Test payment & adjustment</h2></div>
+            <div><p className="eyebrow">Customer side</p><h2>Payment & adjustment</h2></div>
             <span className="ledger-provider-chip">{ledger.providerPayment.provider ?? 'No provider'} · {ledger.providerPayment.mode ?? '—'}</span>
           </div>
 
           <div className="ledger-grid">
-            <div><span>Razorpay test payment</span><strong>{formatMoney(ledger.customer.testPaymentPaise)}</strong></div>
+            <div><span>Payment</span><strong>{formatMoney(ledger.customer.testPaymentPaise)}</strong></div>
             <div><span>Estimated total</span><strong>{formatMoney(ledger.customer.estimatedTotalPaise)}</strong></div>
-            <div><span>Current demo total</span><strong>{formatMoney(ledger.customer.currentDemoTotalPaise)}</strong></div>
+            <div><span>Final total</span><strong>{formatMoney(ledger.customer.currentDemoTotalPaise)}</strong></div>
             <div><span>Net order adjustment</span><strong>{formatSignedMoney(ledger.customer.adjustmentPaise)}</strong></div>
-            <div><span>Demo refund represented</span><strong>{formatMoney(ledger.customer.demoRefundPaise)}</strong></div>
-            <div><span>Demo extra charge represented</span><strong>{formatMoney(ledger.customer.demoAdditionalChargePaise)}</strong></div>
+            <div><span>Refund</span><strong>{formatMoney(ledger.customer.demoRefundPaise)}</strong></div>
+            <div><span>Extra charge</span><strong>{formatMoney(ledger.customer.demoAdditionalChargePaise)}</strong></div>
           </div>
-
-          {hasAdjustment ? (
-            <p className="ledger-footnote">The net order adjustment changes the original test-payment amount to the current demo total. Refund or extra-charge values describe that outcome; they are not additional transactions.</p>
-          ) : null}
         </section>
 
         {refundTerminal ? (
           <section className="ledger-refund-panel">
             <p className="eyebrow">{ledger.outcome === 'CANCELLED' ? 'Cancellation' : 'Matching failure'}</p>
-            <h2>Full demo refund represented</h2>
+            <h2>Full refund</h2>
             <strong>{formatMoney(ledger.refund.amountPaise)}</strong>
             <p>{ledger.refund.reason}</p>
-            <small>{humanize(ledger.refund.status)} · this is the outcome of the net order adjustment above; no live provider refund was issued by this prototype flow.</small>
+            <small>{humanize(ledger.refund.status)}</small>
           </section>
         ) : null}
 
@@ -122,12 +113,11 @@ export default function DemoLedgerPage() {
             <p className="eyebrow">Operations review required</p>
             <h2>No automatic refund or settlement decision</h2>
             <p>{ledger.refund.reason}</p>
-            <small>RouteBite intentionally leaves the financial result unresolved when food or fulfilment exposure already exists.</small>
           </section>
         ) : null}
 
         <section className="ledger-section">
-          <div className="ledger-section-heading"><div><p className="eyebrow">Fulfilment economics</p><h2>Where the demo amount goes</h2></div></div>
+          <div className="ledger-section-heading"><div><p className="eyebrow">Fulfilment economics</p><h2>Where the amount goes</h2></div></div>
           <div className="ledger-grid ledger-economics-grid">
             <div><span>Food reimbursement</span><strong>{formatMoney(ledger.food.reimbursementPaise)}</strong></div>
             <div><span>Partner base earning</span><strong>{formatMoney(ledger.partner.baseEarningPaise)}</strong></div>
@@ -136,7 +126,6 @@ export default function DemoLedgerPage() {
             <div><span>Platform fee</span><strong>{formatMoney(ledger.platform.feePaise)}</strong></div>
             <div><span>Platform subsidy</span><strong>{formatMoney(ledger.platform.subsidyPaise)}</strong></div>
           </div>
-          {completed ? <p className="ledger-footnote">Partner incentive and platform subsidy remain separate so platform-funded incentives are never hidden inside base earnings.</p> : null}
         </section>
 
         <div className="ledger-settlement-row">

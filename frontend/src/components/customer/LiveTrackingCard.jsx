@@ -97,13 +97,9 @@ export default function LiveTrackingCard({ tracking, dropLabel }) {
         </div>
       ) : (
         <p className="live-tracking-waiting">
-          Delivery has started. Waiting for the partner browser's first foreground GPS update. Keep the partner page open and allow location permission.
+          Delivery has started. Waiting for live location updates.
         </p>
       )}
-
-      <p className="live-tracking-note">
-        Distance is a straight-line approximation for the prototype and is interpreted together with browser GPS accuracy. RouteBite does not call Google Routes on every GPS update.
-      </p>
     </section>
   );
 }

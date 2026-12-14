@@ -50,7 +50,7 @@ describe('LocationPicker', () => {
       />,
     );
 
-    expect(screen.getByText('Map search is not configured in this environment.')).toBeVisible();
+    expect(screen.getByText('Map search is unavailable.')).toBeVisible();
     expect(screen.queryByLabelText('Latitude')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Longitude')).not.toBeInTheDocument();
   });

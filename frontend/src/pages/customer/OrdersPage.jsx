@@ -27,9 +27,9 @@ function postPaymentActionLabel(status) {
 }
 
 function ledgerActionLabel(status) {
-  if (['MATCHING_FAILED', 'CANCELLED'].includes(status)) return 'View demo refund';
+  if (['MATCHING_FAILED', 'CANCELLED'].includes(status)) return 'View refund';
   if (status === 'ADMIN_REVIEW_REQUIRED') return 'View review accounting';
-  return 'View demo ledger';
+  return 'View receipt';
 }
 
 export default function OrdersPage() {
@@ -92,7 +92,7 @@ export default function OrdersPage() {
           <div>
             <p className="eyebrow">Your RouteBite requests</p>
             <h1>Food requests</h1>
-            <p className="form-intro">Follow each request from Razorpay Test Mode payment through delivery, cancellation, recovery, demo accounting and partner rating.</p>
+            <p className="form-intro">Track your food requests from payment through delivery and rating.</p>
           </div>
           <div className="order-heading-actions">
             <Link className="secondary-link" to="/account">Account</Link>

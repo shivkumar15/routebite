@@ -455,15 +455,10 @@ export default function CheckoutPage() {
           <div><span>Delivery</span><strong>{formatMoney(pricing.customerDeliveryChargePaise)}</strong></div>
           <div><span>Platform fee</span><strong>{formatMoney(pricing.platformFeePaise)}</strong></div>
           <div className="checkout-total">
-            <span>{pricing.finalCustomerTotalPaise != null ? 'Current demo total' : 'Estimated total'}</span>
+            <span>{pricing.finalCustomerTotalPaise != null ? 'Final total' : 'Estimated total'}</span>
             <strong>{formatMoney(pricing.finalCustomerTotalPaise ?? pricing.estimatedCustomerTotalPaise)}</strong>
           </div>
         </section>
-
-        <div className="test-payment-note">
-          <strong>Prototype payment</strong>
-          <p>This uses Razorpay Test Mode. Price changes update RouteBite's demo accounting only; no live extra charge or refund is moved.</p>
-        </div>
 
         {payment ? (
           <div className="payment-status-row">
@@ -625,15 +620,9 @@ export default function CheckoutPage() {
           <div className="matching-failed-panel">
             <strong>No eligible partner right now</strong>
             <p>
-              Matching and offer fallback completed without a partner who could satisfy this request. The order is explicitly marked MATCHING_FAILED rather than waiting indefinitely.
+              No partner is available to accept this request right now.
             </p>
           </div>
-        ) : null}
-
-        {matching?.routeSource === 'DEV_APPROXIMATION' ? (
-          <p className="prototype-note">
-            Development routing fallback is active. Add GOOGLE_MAPS_API_KEY to the backend to use Google road routes and ETA.
-          </p>
         ) : null}
 
         {message ? <p className="success-message">{message}</p> : null}

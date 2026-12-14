@@ -160,7 +160,7 @@ export default function AdminOrderDetailPage() {
 
         <article className="admin-detail-card span-two">
           <div className="admin-card-title">
-            <div><p className="eyebrow">Prototype money</p><h2>Payment & accounting state</h2></div>
+            <div><p className="eyebrow">Payment & accounting</p><h2>Payment & accounting state</h2></div>
             <span>{payments.length} payment attempt{payments.length === 1 ? '' : 's'}</span>
           </div>
 
@@ -169,15 +169,15 @@ export default function AdminOrderDetailPage() {
             <div><span>Delivery charge</span><strong>{money(order.pricing.customerDeliveryChargePaise)}</strong></div>
             <div><span>Platform fee</span><strong>{money(order.pricing.platformFeePaise)}</strong></div>
             <div><span>Estimated total</span><strong>{money(order.pricing.estimatedCustomerTotalPaise)}</strong></div>
-            <div><span>Current demo total</span><strong>{money(demoLedger?.customer?.currentDemoTotalPaise)}</strong></div>
+            <div><span>Final total</span><strong>{money(demoLedger?.customer?.currentDemoTotalPaise)}</strong></div>
             <div><span>Partner earning</span><strong>{money(earning?.totalEarningPaise)}</strong></div>
           </div>
 
           <div className="admin-fact-grid">
-            <DataRow label="Demo outcome" value={readable(demoLedger?.outcome)} />
-            <DataRow label="Confirmed test payment" value={money(demoLedger?.customer?.testPaymentPaise)} />
+            <DataRow label="Outcome" value={readable(demoLedger?.outcome)} />
+            <DataRow label="Confirmed payment" value={money(demoLedger?.customer?.testPaymentPaise)} />
             <DataRow label="Net order adjustment" value={money(demoLedger?.customer?.adjustmentPaise)} />
-            <DataRow label="Demo refund represented" value={money(demoLedger?.customer?.demoRefundPaise)} />
+            <DataRow label="Refund" value={money(demoLedger?.customer?.demoRefundPaise)} />
             <DataRow label="Refund state" value={readable(demoLedger?.refund?.status)} />
             <DataRow label="Settlement state" value={readable(demoLedger?.settlement?.status)} />
           </div>

@@ -61,7 +61,7 @@ export default function PartnerRatingsPage() {
           </div>
           <div className="partner-reviews-nav">
             <Link className="secondary-link" to="/partner">Partner workspace</Link>
-            <Link className="secondary-link" to="/partner/earnings">Demo earnings</Link>
+            <Link className="secondary-link" to="/partner/earnings">Earnings</Link>
           </div>
         </header>
 
@@ -89,7 +89,6 @@ export default function PartnerRatingsPage() {
               <p>
                 Reviews show the customer&apos;s first name only. Email, phone number and full account identity stay private.
               </p>
-              {privacy?.note ? <small>{privacy.note}</small> : null}
             </div>
 
             {reviews.length === 0 ? (

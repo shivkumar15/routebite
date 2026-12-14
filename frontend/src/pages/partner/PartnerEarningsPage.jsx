@@ -65,7 +65,7 @@ export default function PartnerEarningsPage() {
         <header className="earnings-header">
           <div>
             <p className="eyebrow">RouteBite partner</p>
-            <h1>Demo earnings</h1>
+            <h1>Earnings</h1>
             <p>One earning record is created only after a delivery completes successfully.</p>
           </div>
           <div className="earnings-header-actions">
@@ -104,14 +104,9 @@ export default function PartnerEarningsPage() {
                 <strong>{formatMoney(summary.incentivePaise)}</strong>
               </article>
               <article className="earnings-total-card">
-                <span>Total demo earnings</span>
+                <span>Total earnings</span>
                 <strong>{formatMoney(summary.totalEarningPaise)}</strong>
               </article>
-            </div>
-
-            <div className="demo-accounting-warning earnings-warning">
-              <strong>Prototype accounting only</strong>
-              <p>{note}</p>
             </div>
 
             {earnings.length === 0 ? (
