@@ -2,8 +2,10 @@ import { DELIVERY_OPERATION_LIMITS } from '../constants/delivery.constants.js';
 import { DELIVERY_TYPE, MAX_ASAP_DELIVERY_MINUTES, ORDER_STATUS } from '../constants/order.constants.js';
 import { Order } from '../models/order.model.js';
 import { Rating } from '../models/rating.model.js';
+import { UploadAsset } from '../models/upload-asset.model.js';
 import { AppError } from '../utils/app-error.js';
 import { calculateCheckoutPricing } from './pricing.service.js';
+import { createAuthenticatedAssetUrl } from './upload.service.js';
 
 function pointFromInput(location) {
   return {
@@ -54,13 +56,14 @@ function safePricing(order) {
   };
 }
 
-function safePriceAdjustment(order) {
+function safePriceAdjustment(order, receiptUrl = null) {
   const adjustment = order.priceAdjustment;
   return {
     status: adjustment?.status ?? 'NONE',
     actualFoodCostPaise: adjustment?.actualFoodCostPaise ?? null,
     differencePaise: adjustment?.differencePaise ?? null,
     receiptAttached: Boolean(adjustment?.receiptAssetId),
+    receiptUrl,
     reportedAt: adjustment?.reportedAt ?? null,
     approvalExpiresAt: adjustment?.approvalExpiresAt ?? null,
     resolvedAt: adjustment?.resolvedAt ?? null,
@@ -101,7 +104,7 @@ function safeRating(rating) {
   };
 }
 
-function toSafeOrder(order, rating = null) {
+function toSafeOrder(order, rating = null, receiptUrl = null) {
   return {
     id: order._id.toString(),
     status: order.status,
@@ -123,7 +126,7 @@ function toSafeOrder(order, rating = null) {
     deliveryWindowEnd: order.deliveryWindowEnd,
     estimatedFoodCostPaise: order.pricing.estimatedFoodCostPaise,
     pricing: safePricing(order),
-    priceAdjustment: safePriceAdjustment(order),
+    priceAdjustment: safePriceAdjustment(order, receiptUrl),
     deliveryOtp: safeDeliveryOtp(order),
     recovery: safeRecovery(order),
     rating: safeRating(rating),
@@ -167,19 +170,52 @@ export async function createDraftOrder({ customerId, payload }) {
   return toSafeOrder(order);
 }
 
+async function resolveReceiptUrls(orders) {
+  const receiptIds = orders
+    .map((order) => order.priceAdjustment?.receiptAssetId?.toString?.())
+    .filter(Boolean);
+
+  if (!receiptIds.length) {
+    return new Map();
+  }
+
+  const assets = await UploadAsset.find({ _id: { $in: receiptIds } }).select('+publicId');
+  const urlsByAssetId = new Map();
+
+  for (const asset of assets) {
+    try {
+      urlsByAssetId.set(asset._id.toString(), createAuthenticatedAssetUrl(asset));
+    } catch {
+      // Skip signing if upload provider credentials are unavailable.
+    }
+  }
+
+  return urlsByAssetId;
+}
+
 export async function listCustomerOrders(customerId) {
   const orders = await Order.find({ customerId }).sort({ createdAt: -1 });
-  const ratings = orders.length
-    ? await Rating.find({
-        customerId,
-        orderId: { $in: orders.map((order) => order._id) },
-      }).lean()
-    : [];
+  const [ratings, receiptUrlsByAssetId] = await Promise.all([
+    orders.length
+      ? Rating.find({
+          customerId,
+          orderId: { $in: orders.map((order) => order._id) },
+        }).lean()
+      : [],
+    resolveReceiptUrls(orders),
+  ]);
   const ratingByOrderId = new Map(
     ratings.map((rating) => [rating.orderId.toString(), rating]),
   );
 
-  return orders.map((order) => toSafeOrder(order, ratingByOrderId.get(order._id.toString())));
+  return orders.map((order) => {
+    const receiptId = order.priceAdjustment?.receiptAssetId?.toString?.();
+    return toSafeOrder(
+      order,
+      ratingByOrderId.get(order._id.toString()),
+      receiptId ? (receiptUrlsByAssetId.get(receiptId) ?? null) : null,
+    );
+  });
 }
 
 export async function getCustomerOrder({ customerId, orderId }) {
@@ -192,8 +228,16 @@ export async function getCustomerOrder({ customerId, orderId }) {
     });
   }
 
-  const rating = await Rating.findOne({ orderId: order._id, customerId }).lean();
-  return toSafeOrder(order, rating);
+  const [rating, receiptUrlsByAssetId] = await Promise.all([
+    Rating.findOne({ orderId: order._id, customerId }).lean(),
+    resolveReceiptUrls([order]),
+  ]);
+  const receiptId = order.priceAdjustment?.receiptAssetId?.toString?.();
+  return toSafeOrder(
+    order,
+    rating,
+    receiptId ? (receiptUrlsByAssetId.get(receiptId) ?? null) : null,
+  );
 }
 
 export async function updateDraftOrder({ customerId, orderId, payload }) {

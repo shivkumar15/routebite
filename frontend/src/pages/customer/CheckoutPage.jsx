@@ -497,6 +497,21 @@ export default function CheckoutPage() {
               Actual food price: {formatMoney(adjustment.actualFoodCostPaise)}<br />
               Increase: {formatMoney(adjustment.differencePaise)}
             </p>
+            {adjustment.receiptUrl ? (
+              <div className="price-approval-receipt">
+                <span>Payment / bill proof from your partner</span>
+                <a href={adjustment.receiptUrl} target="_blank" rel="noreferrer">
+                  <img
+                    className="price-approval-receipt-image"
+                    src={adjustment.receiptUrl}
+                    alt="Partner payment or bill proof"
+                  />
+                </a>
+                <a className="secondary-link compact-button" href={adjustment.receiptUrl} target="_blank" rel="noreferrer">
+                  Open full screenshot
+                </a>
+              </div>
+            ) : null}
             <small>Respond before {formatDate(adjustment.approvalExpiresAt)}. Your partner is told not to buy the food until you approve.</small>
             <div className="price-approval-actions">
               <button className="primary-button" type="button" disabled={busy} onClick={() => handlePriceDecision('APPROVE')}>
