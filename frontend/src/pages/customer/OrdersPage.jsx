@@ -2,15 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/axios.js';
 
-const CANCELLABLE_STATUSES = new Set([
-  'DRAFT',
-  'AWAITING_PAYMENT',
-  'MATCHING',
-  'ASSIGNED',
-  'PARTNER_TO_PICKUP',
-  'PRICE_CONFIRMATION_REQUIRED',
-]);
-
 function formatMoney(paise) {
   return `₹${(Number(paise) / 100).toFixed(2)}`;
 }
@@ -71,6 +62,7 @@ export default function OrdersPage() {
           ? {
               ...item,
               status: data.data.order.status,
+              cancellable: false,
               recovery: data.data.order.recovery,
             }
           : item
@@ -79,6 +71,26 @@ export default function OrdersPage() {
       setError(
         requestError.response?.data?.error?.message ??
           'Could not cancel this request.',
+      );
+    } finally {
+      setBusyOrderId('');
+    }
+  }
+
+  async function requestSupport(order) {
+    setBusyOrderId(order.id);
+    setError('');
+    try {
+      const { data } = await api.post(`/orders/${order.id}/support-request`, {
+        reason: 'Customer requested help after food purchase.',
+      });
+      setOrders((current) => current.map((item) => (
+        item.id === order.id ? data.data.order : item
+      )));
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.error?.message ??
+          'Could not submit support request.',
       );
     } finally {
       setBusyOrderId('');
@@ -117,7 +129,11 @@ export default function OrdersPage() {
             const postPayment = !canPay;
             const needsImmediateAction = ['OUT_FOR_DELIVERY', 'DELIVERY_OTP_REQUIRED'].includes(order.status);
             const hasDemoLedger = ['COMPLETED', 'MATCHING_FAILED', 'CANCELLED', 'ADMIN_REVIEW_REQUIRED'].includes(order.status);
-            const canCancel = CANCELLABLE_STATUSES.has(order.status);
+            const canCancel = Boolean(order.cancellable);
+            const purchasedAfterCutoff =
+              !canCancel &&
+              Boolean(order.priceAdjustment?.paymentProofSubmittedAt) &&
+              !['COMPLETED', 'CANCELLED', 'MATCHING_FAILED', 'ADMIN_REVIEW_REQUIRED'].includes(order.status);
             const hasRecovery = order.recovery?.event && order.recovery.event !== 'NONE';
             const canRate = order.status === 'COMPLETED';
 
@@ -178,6 +194,19 @@ export default function OrdersPage() {
                     >
                       {busyOrderId === order.id ? 'Cancelling…' : 'Cancel request'}
                     </button>
+                  ) : null}
+                  {purchasedAfterCutoff ? (
+                    <span className="partner-mode-note">
+                      Your rider has already bought your food. This order can no longer be cancelled.{' '}
+                      <button
+                        className="secondary-link"
+                        type="button"
+                        disabled={busyOrderId === order.id}
+                        onClick={() => requestSupport(order)}
+                      >
+                        Need help?
+                      </button>
+                    </span>
                   ) : null}
                   {hasDemoLedger ? (
                     <Link className="primary-link" to={`/orders/${order.id}/ledger`}>

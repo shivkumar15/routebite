@@ -87,6 +87,83 @@ export function getRazorpayCheckoutKeyId() {
   return env.razorpay.keyId;
 }
 
+export async function createRazorpayRefund({
+  providerPaymentId,
+  amountPaise,
+  orderId,
+  reason = 'Order refunded',
+}) {
+  requireRazorpayKeys();
+
+  const idempotencyKey = `refund_${providerPaymentId}`;
+
+  try {
+    const { data } = await axios.post(
+      `${RAZORPAY_API_BASE_URL}/payments/${encodeURIComponent(providerPaymentId)}/refund`,
+      {
+        amount: amountPaise,
+        speed: 'normal',
+        notes: {
+          routebiteOrderId: String(orderId),
+          reason: String(reason).slice(0, 200),
+          idempotencyKey,
+        },
+      },
+      {
+        auth: {
+          username: env.razorpay.keyId,
+          password: env.razorpay.keySecret,
+        },
+        headers: {
+          'X-Razorpay-Idempotency': idempotencyKey,
+        },
+        timeout: 10000,
+      },
+    );
+
+    return {
+      id: data.id,
+      amountPaise: Number(data.amount ?? amountPaise),
+      currency: data.currency ?? PAYMENT_CURRENCY,
+      status: data.status ?? 'processed',
+      idempotencyKey,
+    };
+  } catch (error) {
+    const providerMessage =
+      error.response?.data?.error?.description ??
+      error.response?.data?.error?.reason ??
+      error.message ??
+      'Razorpay refund failed.';
+
+    throw new AppError(providerMessage, {
+      statusCode: 502,
+      code: 'RAZORPAY_REFUND_FAILED',
+    });
+  }
+}
+
+export async function fetchRazorpayRefund(providerRefundId) {
+  requireRazorpayKeys();
+
+  const { data } = await axios.get(
+    `${RAZORPAY_API_BASE_URL}/refunds/${encodeURIComponent(providerRefundId)}`,
+    {
+      auth: {
+        username: env.razorpay.keyId,
+        password: env.razorpay.keySecret,
+      },
+      timeout: 10000,
+    },
+  );
+
+  return {
+    id: data.id,
+    amountPaise: Number(data.amount ?? 0),
+    status: data.status,
+    failureReason: data.error_description ?? data.failure_reason ?? null,
+  };
+}
+
 export function verifyRazorpayWebhookSignature({ rawBody, signature }) {
   if (!env.razorpay.webhookSecret) {
     throw new AppError('Razorpay webhook verification is not configured.', {

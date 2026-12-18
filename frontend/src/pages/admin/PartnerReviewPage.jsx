@@ -4,6 +4,7 @@ import api from '../../api/axios.js';
 
 export default function PartnerReviewPage() {
   const [partners, setPartners] = useState([]);
+  const [partnerStats, setPartnerStats] = useState([]);
   const [reasons, setReasons] = useState({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
@@ -12,8 +13,12 @@ export default function PartnerReviewPage() {
   async function loadPending() {
     setError('');
     try {
-      const { data } = await api.get('/admin/partners/pending');
-      setPartners(data.data.partners);
+      const [pendingRes, statsRes] = await Promise.all([
+        api.get('/admin/partners/pending'),
+        api.get('/admin/partners/stats'),
+      ]);
+      setPartners(pendingRes.data.data.partners);
+      setPartnerStats(statsRes.data.data?.partners ?? []);
     } catch (requestError) {
       setError(
         requestError.response?.data?.error?.message ??
@@ -58,6 +63,25 @@ export default function PartnerReviewPage() {
     } catch (requestError) {
       setError(
         requestError.response?.data?.error?.message ?? 'Could not reject this partner.',
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleClearLocationFlag(partnerId) {
+    setBusyId(partnerId);
+    setError('');
+    try {
+      await api.post(`/admin/partners/${partnerId}/clear-location-flag`);
+      setPartnerStats((current) =>
+        current.map((p) =>
+          p.id === partnerId ? { ...p, locationFlagged: false, locationFlagReason: null } : p,
+        ),
+      );
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.error?.message ?? 'Could not clear location flag.',
       );
     } finally {
       setBusyId(null);
@@ -144,6 +168,42 @@ export default function PartnerReviewPage() {
             </article>
           ))}
         </div>
+
+        <section className="account-section">
+          <h2>Approved partner reliability &amp; location flags</h2>
+          {partnerStats.length === 0 ? (
+            <p className="form-intro">No approved partners yet.</p>
+          ) : (
+            <div className="order-list">
+              {partnerStats.map((stat) => (
+                <article className="review-card" key={stat.id}>
+                  <div className="admin-fact-grid">
+                    <strong>{stat.name}</strong>
+                    <span>Completed: {stat.completedOrderCount}</span>
+                    <span>Refusals: {stat.refusalCount} ({Math.round((stat.refusalRate ?? 0) * 100)}%)</span>
+                    <span>Status: {stat.availabilityStatus}</span>
+                    {stat.refusalCooldownUntil ? (
+                      <span>Cooldown until: {new Date(stat.refusalCooldownUntil).toLocaleString()}</span>
+                    ) : null}
+                    {stat.locationFlagged ? (
+                      <span className="status-warning">Location flagged: {stat.locationFlagReason}</span>
+                    ) : null}
+                  </div>
+                  {stat.locationFlagged ? (
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={busyId === stat.id}
+                      onClick={() => handleClearLocationFlag(stat.id)}
+                    >
+                      Clear location flag
+                    </button>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       </section>
     </main>
   );

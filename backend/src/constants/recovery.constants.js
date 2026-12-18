@@ -10,8 +10,39 @@ export const RECOVERY_EVENT = Object.freeze({
   CUSTOMER_CANCELLED_BEFORE_PURCHASE: 'CUSTOMER_CANCELLED_BEFORE_PURCHASE',
   PARTNER_CANCELLED_BEFORE_PURCHASE: 'PARTNER_CANCELLED_BEFORE_PURCHASE',
   PARTNER_FAILED_AFTER_PURCHASE: 'PARTNER_FAILED_AFTER_PURCHASE',
+  PRICE_REJECTED_BY_CUSTOMER: 'PRICE_REJECTED_BY_CUSTOMER',
   PRICE_APPROVAL_TIMED_OUT: 'PRICE_APPROVAL_TIMED_OUT',
+  TOPUP_NOT_PAID: 'TOPUP_NOT_PAID',
+  CUSTOMER_REMATCH_REQUESTED: 'CUSTOMER_REMATCH_REQUESTED',
+  REMATCH_EXPIRED: 'REMATCH_EXPIRED',
 });
+
+export const REMATCH_DECISION_TIMEOUT_MS = 10 * 60 * 1000;
+
+export const PARTNER_REFUSAL_REASONS = Object.freeze({
+  VENDOR_CLOSED: 'VENDOR_CLOSED',
+  TOO_FAR: 'TOO_FAR',
+  VEHICLE_ISSUE: 'VEHICLE_ISSUE',
+  PRICE_TOO_HIGH: 'PRICE_TOO_HIGH',
+  PERSONAL: 'PERSONAL',
+  OTHER: 'OTHER',
+});
+
+export const FRIENDLY_REFUSAL_MESSAGES = Object.freeze({
+  VENDOR_CLOSED: 'The food place appears to be closed right now.',
+  TOO_FAR: 'The assigned rider could not reach the pickup location in time.',
+  VEHICLE_ISSUE: 'The assigned rider had a vehicle issue before pickup.',
+  PRICE_TOO_HIGH: 'The rider reported a significant price difference at the food place.',
+  PERSONAL: 'The assigned rider had an unexpected personal emergency.',
+  OTHER: 'The assigned rider could not complete this pickup.',
+});
+
+export const REFUSAL_COOLDOWN_THRESHOLD = 3;
+export const REFUSAL_COOLDOWN_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const REFUSAL_COOLDOWN_DURATION_MS = 60 * 60 * 1000;
+
+export const POST_PURCHASE_ADMIN_SLA_MINUTES = 15;
+export const POST_PURCHASE_ADMIN_SLA_MS = POST_PURCHASE_ADMIN_SLA_MINUTES * 60 * 1000;
 
 export const CUSTOMER_CANCELLABLE_ORDER_STATUSES = Object.freeze([
   'DRAFT',
@@ -19,7 +50,7 @@ export const CUSTOMER_CANCELLABLE_ORDER_STATUSES = Object.freeze([
   'MATCHING',
   'ASSIGNED',
   'PARTNER_TO_PICKUP',
-  'PRICE_CONFIRMATION_REQUIRED',
+  'AWAITING_CUSTOMER_REMATCH_DECISION',
 ]);
 
 export const PARTNER_REMATCHABLE_ORDER_STATUSES = Object.freeze([
@@ -29,6 +60,7 @@ export const PARTNER_REMATCHABLE_ORDER_STATUSES = Object.freeze([
 ]);
 
 export const PARTNER_POST_PURCHASE_FAILURE_STATUSES = Object.freeze([
+  'AWAITING_CUSTOMER_TOPUP',
   'PICKED_UP',
   'OUT_FOR_DELIVERY',
   'DELIVERY_OTP_REQUIRED',

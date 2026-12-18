@@ -3,7 +3,10 @@ import { partnerEarnings } from '../controllers/accounting.controller.js';
 import {
   confirmPartnerPickup,
   reportPartnerPrice,
+  requestPartnerPriceIncrease,
   startPartnerPickup,
+  submitPartnerPaymentProof,
+  submitPartnerPriceQuote,
 } from '../controllers/delivery.controller.js';
 import {
   requestPartnerDeliveryOtp,
@@ -37,10 +40,14 @@ import {
   start,
 } from '../controllers/trip.controller.js';
 import { requireApprovedPartner, requireAuth } from '../middleware/auth.middleware.js';
+import { createRateLimiter } from '../middleware/security.middleware.js';
 import { validateRequest } from '../middleware/validate.middleware.js';
 import {
   actualFoodPriceValidators,
   deliveryOtpValidators,
+  paymentProofValidators,
+  priceIncreaseRequestValidators,
+  priceQuoteValidators,
 } from '../validators/delivery.validators.js';
 import { offerIdValidators } from '../validators/offer.validators.js';
 import {
@@ -48,10 +55,19 @@ import {
   partnerAvailabilityValidators,
   partnerLocationValidators,
 } from '../validators/partner.validators.js';
-import { recoveryReasonValidators } from '../validators/recovery.validators.js';
+import {
+  partnerRefusalValidators,
+  recoveryReasonValidators,
+} from '../validators/recovery.validators.js';
 import { createTripValidators, tripIdValidators } from '../validators/trip.validators.js';
 
 const router = Router();
+const locationRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 30,
+  keyPrefix: 'partner-location',
+  keyGenerator: (req) => req.auth?.partnerId || req.ip,
+});
 
 router.post('/apply', requireAuth, partnerApplicationValidators, validateRequest, apply);
 router.get('/profile', requireAuth, me);
@@ -65,7 +81,7 @@ router.post(
   '/active-order/cannot-complete',
   requireAuth,
   requireApprovedPartner,
-  recoveryReasonValidators,
+  partnerRefusalValidators,
   validateRequest,
   partnerCannotComplete,
 );
@@ -76,6 +92,30 @@ router.post(
   actualFoodPriceValidators,
   validateRequest,
   reportPartnerPrice,
+);
+router.post(
+  '/active-order/price-quote',
+  requireAuth,
+  requireApprovedPartner,
+  priceQuoteValidators,
+  validateRequest,
+  submitPartnerPriceQuote,
+);
+router.post(
+  '/active-order/price-increase-request',
+  requireAuth,
+  requireApprovedPartner,
+  priceIncreaseRequestValidators,
+  validateRequest,
+  requestPartnerPriceIncrease,
+);
+router.post(
+  '/active-order/payment-proof',
+  requireAuth,
+  requireApprovedPartner,
+  paymentProofValidators,
+  validateRequest,
+  submitPartnerPaymentProof,
 );
 router.post('/active-order/confirm-pickup', requireAuth, requireApprovedPartner, confirmPartnerPickup);
 router.post('/active-order/start-delivery', requireAuth, requireApprovedPartner, startPartnerDelivery);
@@ -92,6 +132,7 @@ router.put(
   '/active-order/location',
   requireAuth,
   requireApprovedPartner,
+  locationRateLimiter,
   partnerLocationValidators,
   validateRequest,
   updatePartnerDeliveryLocation,
@@ -108,6 +149,7 @@ router.put(
   '/location',
   requireAuth,
   requireApprovedPartner,
+  locationRateLimiter,
   partnerLocationValidators,
   validateRequest,
   updateLocation,

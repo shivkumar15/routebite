@@ -54,16 +54,88 @@ function locationIsFresh(partner) {
   return ageMs <= PARTNER_OPERATION_LIMITS.MAX_LOCATION_AGE_SECONDS * 1000;
 }
 
-export async function updatePartnerLocation({ partnerId, payload }) {
+const MAX_ALLOWED_ACCURACY_METERS = 1000;
+const MAX_SPEED_METERS_PER_SECOND = 50; // 180 km/h
+const MIN_JUMP_DISTANCE_METERS = 500;
+const MAX_LOCATION_HISTORY_ENTRIES = 20;
+
+function haversineMeters([lon1, lat1], [lon2, lat2]) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export async function updatePartnerLocation({ partnerId, payload, now = new Date() }) {
   const partner = await getApprovedPartner(partnerId);
+
+  if (partner.locationFlagged) {
+    throw new AppError(
+      'Location updates are paused until an administrator clears your account.',
+      { statusCode: 403, code: 'PARTNER_LOCATION_FLAGGED' },
+    );
+  }
+
+  if (
+    payload.accuracyMeters != null &&
+    Number(payload.accuracyMeters) > MAX_ALLOWED_ACCURACY_METERS
+  ) {
+    throw new AppError(
+      'Location accuracy is too poor to update availability. Please retry with GPS enabled.',
+      { statusCode: 422, code: 'POOR_LOCATION_ACCURACY' },
+    );
+  }
+
+  const nextCoords = [Number(payload.longitude), Number(payload.latitude)];
+  if (
+    partner.currentLocation?.coordinates?.length === 2 &&
+    partner.locationUpdatedAt
+  ) {
+    const elapsedSeconds = Math.max(
+      1,
+      (now.getTime() - partner.locationUpdatedAt.getTime()) / 1000,
+    );
+    const distanceMeters = haversineMeters(
+      partner.currentLocation.coordinates,
+      nextCoords,
+    );
+    const speedMps = distanceMeters / elapsedSeconds;
+
+    if (
+      distanceMeters > MIN_JUMP_DISTANCE_METERS &&
+      speedMps > MAX_SPEED_METERS_PER_SECOND
+    ) {
+      partner.locationFlagged = true;
+      partner.locationFlagReason = `Impossible speed jump detected (${Math.round(distanceMeters)}m in ${Math.round(elapsedSeconds)}s).`;
+      partner.locationFlaggedAt = now;
+      await partner.save();
+      throw new AppError(
+        'Unrealistic location jump detected. Your location updates are paused pending admin review.',
+        { statusCode: 422, code: 'IMPOSSIBLE_LOCATION_JUMP' },
+      );
+    }
+  }
 
   partner.currentLocation = {
     type: 'Point',
     // GeoJSON always stores longitude first.
-    coordinates: [payload.longitude, payload.latitude],
+    coordinates: nextCoords,
   };
   partner.locationAccuracyMeters = payload.accuracyMeters ?? null;
-  partner.locationUpdatedAt = new Date();
+  partner.locationUpdatedAt = now;
+  const history = Array.isArray(partner.locationHistory)
+    ? partner.locationHistory.slice(-(MAX_LOCATION_HISTORY_ENTRIES - 1))
+    : [];
+  history.push({
+    coordinates: nextCoords,
+    accuracyMeters: payload.accuracyMeters ?? null,
+    recordedAt: now,
+  });
+  partner.locationHistory = history;
   await partner.save();
 
   return toOperationalPartner(partner);

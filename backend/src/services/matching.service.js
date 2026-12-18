@@ -23,6 +23,9 @@ import {
   projectPointOnSegment,
 } from './matching-geometry.service.js';
 import { estimateRoute } from './route-estimate.service.js';
+import { notify } from './notification.service.js';
+import { emitToCustomer } from './realtime.service.js';
+import { refundOrderPayment } from './refund.service.js';
 
 const WAIT_SECONDS = MATCHING_LIMITS.DEFAULT_VENDOR_WAIT_MINUTES * 60;
 const EARLY_TOLERANCE_MS = MATCHING_LIMITS.EARLY_DELIVERY_TOLERANCE_MINUTES * 60 * 1000;
@@ -58,6 +61,15 @@ function partnerBaseReason({ partner, order, requireFreshLocation, now }) {
   }
   if (partner.userId.toString() === order.customerId.toString()) {
     return MATCHING_REJECTION_REASON.SELF_DELIVERY_NOT_ALLOWED;
+  }
+  if (partner.locationFlagged) {
+    return MATCHING_REJECTION_REASON.PARTNER_OFFLINE;
+  }
+  if (
+    partner.refusalCooldownUntil &&
+    new Date(partner.refusalCooldownUntil).getTime() > now.getTime()
+  ) {
+    return MATCHING_REJECTION_REASON.PARTNER_OFFLINE;
   }
   if (partner.activeOrderId) {
     return MATCHING_REJECTION_REASON.PARTNER_BUSY;
@@ -221,6 +233,9 @@ async function refineAvailableCandidate({ partner, order, now }) {
       pickupDistanceMeters: pickupRoute.distanceMeters,
       ratingAverage: partner.ratingAverage ?? 0,
       completedOrderCount: partner.completedOrderCount ?? 0,
+      refusalRate:
+        (partner.refusalCount ?? 0) /
+        Math.max(1, (partner.completedOrderCount ?? 0) + (partner.refusalCount ?? 0)),
     },
   };
 }
@@ -320,6 +335,9 @@ async function refineTripCandidate({ trip, partner, order, now }) {
       pickupDistanceMeters: pickupRoute.distanceMeters,
       ratingAverage: partner.ratingAverage ?? 0,
       completedOrderCount: partner.completedOrderCount ?? 0,
+      refusalRate:
+        (partner.refusalCount ?? 0) /
+        Math.max(1, (partner.completedOrderCount ?? 0) + (partner.refusalCount ?? 0)),
     },
   };
 }
@@ -338,6 +356,11 @@ function compareCandidates(a, b) {
   if (aDetour !== bDetour) return aDetour - bDetour;
   if (a.pickupTravelSeconds !== b.pickupTravelSeconds) {
     return a.pickupTravelSeconds - b.pickupTravelSeconds;
+  }
+  const aRefusal = a.refusalRate ?? 0;
+  const bRefusal = b.refusalRate ?? 0;
+  if (Math.abs(aRefusal - bRefusal) > 0.05) {
+    return aRefusal - bRefusal;
   }
   if (a.completedOrderCount !== b.completedOrderCount) {
     return b.completedOrderCount - a.completedOrderCount;
@@ -482,6 +505,20 @@ export async function runMatchingForOrder(orderId, now = new Date()) {
         { _id: order._id, status: ORDER_STATUS.MATCHING, assignedPartnerId: null },
         { $set: { status: ORDER_STATUS.MATCHING_FAILED } },
       );
+      const failReason = 'No eligible partner can satisfy this request right now.';
+      emitToCustomer(order.customerId.toString(), 'matching:failed', {
+        orderId: order._id.toString(),
+        status: ORDER_STATUS.MATCHING_FAILED,
+        reason: failReason,
+      });
+      await notify({
+        userId: order.customerId.toString(),
+        type: 'MATCHING_FAILED',
+        orderId: order._id,
+        title: 'No rider available',
+        body: failReason,
+      });
+      await refundOrderPayment(order._id, failReason);
     } else {
       const routeSources = new Set(ranked.map((candidate) => candidate.routeSource));
       await MatchingAttempt.updateOne(

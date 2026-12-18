@@ -1,4 +1,4 @@
-import { DELIVERY_OPERATION_LIMITS } from '../constants/delivery.constants.js';
+import { DELIVERY_OPERATION_LIMITS, TOPUP_TIMING } from '../constants/delivery.constants.js';
 import { Order } from '../models/order.model.js';
 import { Partner } from '../models/partner.model.js';
 import { AppError } from '../utils/app-error.js';
@@ -32,6 +32,27 @@ function toPartnerActiveOrder(order) {
     priceAdjustment: {
       status: order.priceAdjustment?.status ?? 'NONE',
       actualFoodCostPaise: order.priceAdjustment?.actualFoodCostPaise ?? null,
+      quotePaise:
+        order.priceAdjustment?.quotePaise ??
+        order.priceAdjustment?.actualFoodCostPaise ??
+        null,
+      quotedAt:
+        order.priceAdjustment?.quotedAt ??
+        order.priceAdjustment?.reportedAt ??
+        null,
+      quoteAttached: Boolean(
+        order.priceAdjustment?.quoteAssetId ?? order.priceAdjustment?.receiptAssetId,
+      ),
+      paymentProofAttached: Boolean(order.priceAdjustment?.paymentProofAssetId),
+      paymentProofSubmittedAt: order.priceAdjustment?.paymentProofSubmittedAt ?? null,
+      amountPaidPaise: order.priceAdjustment?.amountPaidPaise ?? null,
+      finalChargedPaise: order.priceAdjustment?.finalChargedPaise ?? null,
+      differenceToPayPaise: order.priceAdjustment?.differenceToPayPaise ?? null,
+      approvedAt: order.priceAdjustment?.approvedAt ?? null,
+      topupStatus: order.priceAdjustment?.topupStatus ?? 'NONE',
+      topupDueAt: order.priceAdjustment?.topupDueAt ?? null,
+      topupTiming: TOPUP_TIMING,
+      foodPurchaseCommitted: Boolean(order.priceAdjustment?.foodPurchaseCommitted),
       differencePaise: order.priceAdjustment?.differencePaise ?? null,
       receiptAttached: Boolean(order.priceAdjustment?.receiptAssetId),
       reportedAt: order.priceAdjustment?.reportedAt ?? null,

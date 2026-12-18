@@ -2,6 +2,11 @@ import { MATCHING_ATTEMPT_STATUS } from '../constants/matching.constants.js';
 import { OFFER_STATUS } from '../constants/offer.constants.js';
 import { ORDER_STATUS } from '../constants/order.constants.js';
 import { PAYMENT_STATUS } from '../constants/payment.constants.js';
+import {
+  POST_PURCHASE_ADMIN_SLA_MS,
+  RECOVERY_ACTOR,
+  RECOVERY_EVENT,
+} from '../constants/recovery.constants.js';
 import { MatchingAttempt } from '../models/matching-attempt.model.js';
 import { Offer } from '../models/offer.model.js';
 import { Order } from '../models/order.model.js';
@@ -12,6 +17,10 @@ import { UploadAsset } from '../models/upload-asset.model.js';
 import { User } from '../models/user.model.js';
 import { AppError } from '../utils/app-error.js';
 import { buildDemoLedgerProjection } from './accounting.service.js';
+import { startOrDeferMatching } from './matching-orchestration.service.js';
+import { notify } from './notification.service.js';
+import { emitToCustomer } from './realtime.service.js';
+import { refundOrderPayment, refundPartialOrderPayment } from './refund.service.js';
 import { createAuthenticatedAssetUrl } from './upload.service.js';
 
 const ATTENTION_STATUSES = [
@@ -26,6 +35,8 @@ const ACTIVE_STATUSES = [
   ORDER_STATUS.ASSIGNED,
   ORDER_STATUS.PARTNER_TO_PICKUP,
   ORDER_STATUS.PRICE_CONFIRMATION_REQUIRED,
+  ORDER_STATUS.AWAITING_CUSTOMER_TOPUP,
+  ORDER_STATUS.AWAITING_CUSTOMER_REMATCH_DECISION,
   ORDER_STATUS.PICKED_UP,
   ORDER_STATUS.OUT_FOR_DELIVERY,
   ORDER_STATUS.DELIVERY_OTP_REQUIRED,
@@ -496,5 +507,355 @@ export async function getAdminOrderDetail(orderId) {
       : null,
     demoLedger,
     timeline,
+    sla:
+      order.status === ORDER_STATUS.ADMIN_REVIEW_REQUIRED &&
+      order.recovery?.lastEvent === RECOVERY_EVENT.PARTNER_FAILED_AFTER_PURCHASE &&
+      order.recovery?.occurredAt
+        ? (() => {
+            const deadlineAt = new Date(
+              new Date(order.recovery.occurredAt).getTime() + POST_PURCHASE_ADMIN_SLA_MS,
+            );
+            const remainingSeconds = Math.max(
+              0,
+              Math.floor((deadlineAt.getTime() - Date.now()) / 1000),
+            );
+            return {
+              deadlineAt,
+              breached: remainingSeconds === 0,
+              remainingSeconds,
+            };
+          })()
+        : null,
   };
+}
+
+export async function resolveAdminAfterPickupOrder({
+  orderId,
+  action,
+  partialAmountPaise = null,
+  reason = '',
+}) {
+  const order = await Order.findById(orderId);
+  if (!order) {
+    throw new AppError('Order not found.', { statusCode: 404, code: 'ORDER_NOT_FOUND' });
+  }
+  if (order.status !== ORDER_STATUS.ADMIN_REVIEW_REQUIRED) {
+    throw new AppError('Order is not awaiting admin review.', {
+      statusCode: 409,
+      code: 'ORDER_NOT_IN_ADMIN_REVIEW',
+    });
+  }
+
+  const now = new Date();
+  const cleanReason =
+    String(reason ?? '').trim() || `Admin resolution: ${action}`;
+
+  if (action === 'REASSIGN') {
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          status: ORDER_STATUS.MATCHING,
+          assignedPartnerId: null,
+          assignedTripId: null,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': cleanReason,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    emitToCustomer(order.customerId.toString(), 'order:rematching', {
+      orderId: order._id.toString(),
+      status: ORDER_STATUS.MATCHING,
+    });
+    await notify({
+      userId: order.customerId.toString(),
+      type: 'ORDER_REMATCHING',
+      orderId: order._id,
+      title: 'Operations reassigned your order',
+      body: 'Our operations team is reassigning your order to a new delivery partner.',
+    });
+    await startOrDeferMatching(order._id, now);
+    return getAdminOrderDetail(order._id);
+  }
+
+  if (action === 'FULL_REFUND') {
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          status: ORDER_STATUS.CANCELLED,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': cleanReason,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    emitToCustomer(order.customerId.toString(), 'order:cancelled', {
+      orderId: order._id.toString(),
+      status: ORDER_STATUS.CANCELLED,
+    });
+    await refundOrderPayment(order._id, cleanReason);
+    await notify({
+      userId: order.customerId.toString(),
+      type: 'ORDER_CANCELLED',
+      orderId: order._id,
+      title: 'Order refunded by operations',
+      body: 'Our operations team issued a full refund for your order.',
+    });
+    return getAdminOrderDetail(order._id);
+  }
+
+  if (action === 'PARTIAL_REFUND') {
+    await refundPartialOrderPayment({
+      orderId: order._id,
+      amountPaise: Number(partialAmountPaise),
+      reason: cleanReason,
+    });
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          status: ORDER_STATUS.CANCELLED,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': cleanReason,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    emitToCustomer(order.customerId.toString(), 'order:cancelled', {
+      orderId: order._id.toString(),
+      status: ORDER_STATUS.CANCELLED,
+    });
+    await notify({
+      userId: order.customerId.toString(),
+      type: 'REFUND_PROCESSED',
+      orderId: order._id,
+      title: 'Partial refund issued by operations',
+      body: `Our operations team issued a partial refund of Rs ${(Number(partialAmountPaise) / 100).toFixed(2)} for your order.`,
+    });
+    return getAdminOrderDetail(order._id);
+  }
+
+  throw new AppError('Unsupported admin resolution action.', {
+    statusCode: 400,
+    code: 'INVALID_ADMIN_ACTION',
+  });
+}
+
+
+export async function resolveAdminTopupOrder({
+  orderId,
+  adminUserId,
+  action,
+  extendMinutes = 15,
+  reason = '',
+}) {
+  const cleanReason = String(reason ?? '').trim();
+  if (!cleanReason) {
+    throw new AppError('An admin reason is required for this action.', {
+      statusCode: 400,
+      code: 'ADMIN_REASON_REQUIRED',
+    });
+  }
+
+  const order = await Order.findById(orderId);
+  if (!order) {
+    throw new AppError('Order not found.', { statusCode: 404, code: 'ORDER_NOT_FOUND' });
+  }
+
+  const now = new Date();
+
+  if (action === 'EXTEND_WINDOW') {
+    const minutes = Math.max(1, Math.min(120, Number(extendMinutes) || 15));
+    const newDueAt = new Date(now.getTime() + minutes * 60 * 1000);
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          status: ORDER_STATUS.AWAITING_CUSTOMER_TOPUP,
+          'priceAdjustment.topupStatus': 'PENDING',
+          'priceAdjustment.topupDueAt': newDueAt,
+          'priceAdjustment.topupPausedAt': null,
+          'priceAdjustment.topupRemainingMs': null,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': `Admin (${adminUserId}) extended top-up window by ${minutes}m: ${cleanReason}`,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    await User.updateOne(
+      { _id: order.customerId },
+      { $set: { orderingBlockedReason: null } },
+    );
+    await notify({
+      userId: order.customerId.toString(),
+      type: 'TOPUP_WINDOW_EXTENDED',
+      orderId: order._id,
+      title: 'Top-up payment window extended',
+      body: `Operations extended your top-up payment window by ${minutes} minutes. Please complete payment now.`,
+      sendEmail: true,
+    });
+    return getAdminOrderDetail(order._id);
+  }
+
+  if (action === 'CANCEL_AND_REFUND') {
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          status: ORDER_STATUS.CANCELLED,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': `Admin (${adminUserId}) cancelled & refunded top-up order: ${cleanReason}`,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    await User.updateOne(
+      { _id: order.customerId },
+      { $set: { orderingBlockedReason: null } },
+    );
+    await refundOrderPayment(order._id, {
+      allowAdminReview: true,
+      reason: cleanReason,
+    });
+    emitToCustomer(order.customerId.toString(), 'order:cancelled', {
+      orderId: order._id.toString(),
+      status: ORDER_STATUS.CANCELLED,
+    });
+    return getAdminOrderDetail(order._id);
+  }
+
+  if (action === 'CLEAR_BLOCK_AND_RELEASE') {
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          'recovery.foodReimbursementOnHold': false,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': `Admin (${adminUserId}) cleared block & released hold: ${cleanReason}`,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    await User.updateOne(
+      { _id: order.customerId },
+      { $set: { orderingBlockedReason: null } },
+    );
+    return getAdminOrderDetail(order._id);
+  }
+
+  if (action === 'CONFIRM_AMOUNT') {
+    const remainingMs = Number(order.priceAdjustment?.topupRemainingMs || 15 * 60 * 1000);
+    const newDueAt = new Date(now.getTime() + remainingMs);
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          status: ORDER_STATUS.AWAITING_CUSTOMER_TOPUP,
+          'priceAdjustment.topupStatus': 'PENDING',
+          'priceAdjustment.topupDueAt': newDueAt,
+          'priceAdjustment.topupPausedAt': null,
+          'priceAdjustment.topupRemainingMs': null,
+          'priceAdjustment.reportedProblemAt': null,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': `Admin (${adminUserId}) confirmed receipt amount & resumed window: ${cleanReason}`,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    await notify({
+      userId: order.customerId.toString(),
+      type: 'TOPUP_WINDOW_RESUMED',
+      orderId: order._id,
+      title: 'Receipt verified — please pay top-up',
+      body: 'Operations verified the receipt amount and resumed your top-up payment window.',
+      sendEmail: true,
+    });
+    return getAdminOrderDetail(order._id);
+  }
+
+  if (action === 'CORRECT_AMOUNT') {
+    const correctedPaise = Number(extendMinutes);
+    if (!Number.isSafeInteger(correctedPaise) || correctedPaise < 0) {
+      throw new AppError('Valid correctedFoodCostPaise is required.', {
+        statusCode: 400,
+        code: 'INVALID_CORRECTED_AMOUNT',
+      });
+    }
+    const estimate = Number(order.pricing?.estimatedFoodCostPaise ?? 0);
+    const newDiff = Math.max(0, correctedPaise - estimate);
+    const finalTotal =
+      correctedPaise +
+      Number(order.pricing?.customerDeliveryChargePaise ?? 0) +
+      Number(order.pricing?.platformFeePaise ?? 0);
+    const nextStatus =
+      newDiff > 0 ? ORDER_STATUS.AWAITING_CUSTOMER_TOPUP : ORDER_STATUS.PARTNER_TO_PICKUP;
+    const remainingMs = Number(order.priceAdjustment?.topupRemainingMs || 15 * 60 * 1000);
+    await Order.updateOne(
+      { _id: order._id },
+      {
+        $set: {
+          status: nextStatus,
+          'priceAdjustment.amountPaidPaise': correctedPaise,
+          'priceAdjustment.actualFoodCostPaise': correctedPaise,
+          'priceAdjustment.finalChargedPaise': finalTotal,
+          'priceAdjustment.differencePaise': correctedPaise - estimate,
+          'priceAdjustment.differenceToPayPaise': newDiff,
+          'priceAdjustment.topupStatus': newDiff > 0 ? 'PENDING' : 'NONE',
+          'priceAdjustment.topupDueAt': newDiff > 0 ? new Date(now.getTime() + remainingMs) : null,
+          'priceAdjustment.topupPausedAt': null,
+          'priceAdjustment.topupRemainingMs': null,
+          'priceAdjustment.reportedProblemAt': null,
+          'pricing.finalCustomerTotalPaise': finalTotal,
+          'recovery.lastActor': RECOVERY_ACTOR.ADMIN,
+          'recovery.reason': `Admin (${adminUserId}) corrected food amount to Rs ${(correctedPaise / 100).toFixed(2)}: ${cleanReason}`,
+          'recovery.occurredAt': now,
+        },
+      },
+    );
+    return getAdminOrderDetail(order._id);
+  }
+
+  throw new AppError('Unsupported admin top-up action.', {
+    statusCode: 400,
+    code: 'INVALID_ADMIN_ACTION',
+  });
+}
+
+export async function clearPartnerMismatchFlag({ partnerId, adminUserId, reason = '' }) {
+  const cleanReason = String(reason ?? '').trim();
+  if (!cleanReason) {
+    throw new AppError('An admin reason is required to clear mismatch flags.', {
+      statusCode: 400,
+      code: 'ADMIN_REASON_REQUIRED',
+    });
+  }
+
+  const now = new Date();
+  const updated = await Partner.findByIdAndUpdate(
+    partnerId,
+    {
+      $set: {
+        priceMismatchFlagged: false,
+        priceIncreaseBlocked: false,
+        priceMismatchClearedAt: now,
+      },
+    },
+    { returnDocument: 'after' },
+  );
+
+  if (!updated) {
+    throw new AppError('Partner not found.', { statusCode: 404, code: 'PARTNER_NOT_FOUND' });
+  }
+
+  await notify({
+    userId: updated.userId.toString(),
+    type: 'PARTNER_MISMATCH_CLEARED',
+    title: 'Price mismatch flag cleared',
+    body: `Operations (${adminUserId}) cleared your price mismatch flag: ${cleanReason}`,
+    sendEmail: false,
+  });
+
+  return updated;
 }

@@ -51,7 +51,7 @@ const confirmedPayment = {
 describe('Phase 12 cancellation and recovery policy', () => {
   test('customer automatic cancellation stops before food pickup', () => {
     expect(CUSTOMER_CANCELLABLE_ORDER_STATUSES).toContain(ORDER_STATUS.PARTNER_TO_PICKUP);
-    expect(CUSTOMER_CANCELLABLE_ORDER_STATUSES).toContain(ORDER_STATUS.PRICE_CONFIRMATION_REQUIRED);
+    expect(CUSTOMER_CANCELLABLE_ORDER_STATUSES).not.toContain(ORDER_STATUS.PRICE_CONFIRMATION_REQUIRED);
     expect(CUSTOMER_CANCELLABLE_ORDER_STATUSES).not.toContain(ORDER_STATUS.PICKED_UP);
     expect(CUSTOMER_CANCELLABLE_ORDER_STATUSES).not.toContain(ORDER_STATUS.OUT_FOR_DELIVERY);
   });

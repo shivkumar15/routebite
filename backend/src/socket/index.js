@@ -5,6 +5,7 @@ import { PARTNER_VERIFICATION_STATUS } from '../constants/partner.constants.js';
 import { env } from '../config/env.js';
 import { Partner } from '../models/partner.model.js';
 import { User } from '../models/user.model.js';
+import { validateAndTouchSession } from '../services/session.service.js';
 import { registerChatSocketHandlers } from './chat.socket.js';
 
 let ioInstance = null;
@@ -19,24 +20,33 @@ function readCookie(cookieHeader, name) {
   return part ? decodeURIComponent(part.slice(prefix.length)) : null;
 }
 
-async function resolveSocketAuth(socket) {
+export async function resolveSocketAuth(socket) {
   const token = readCookie(socket.handshake.headers.cookie, AUTH_COOKIE_NAME);
   if (!token) return null;
 
   try {
     const payload = jwt.verify(token, env.jwtSecret);
     const user = await User.findById(payload.sub).select('_id role tokenVersion');
-    if (!user || user.tokenVersion !== payload.tokenVersion) return null;
+    if (!user || user.tokenVersion !== payload.tokenVersion || !payload.sid) return null;
 
     const partner = await Partner.findOne({
       userId: user._id,
       verificationStatus: PARTNER_VERIFICATION_STATUS.APPROVED,
     }).select('_id');
 
+    const session = await validateAndTouchSession({
+      userId: user._id,
+      sessionId: payload.sid,
+      role: user.role,
+      isPartner: Boolean(partner),
+    });
+    if (!session) return null;
+
     return {
       userId: user._id.toString(),
       role: user.role,
       partnerId: partner?._id.toString() ?? null,
+      sessionId: payload.sid,
     };
   } catch {
     return null;

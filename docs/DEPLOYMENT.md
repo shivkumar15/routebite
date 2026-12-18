@@ -1,5 +1,13 @@
 # RouteBite — Deployment Guide
 
+## Always-On Background Jobs Requirement
+
+`backend/server.js` runs periodic maintenance jobs (`matching-resume`, `offer-maintenance`, and `price-rematch-expiry`) inside the Node process using `setInterval`.
+
+- **Always-on requirement:** In production, deploy the backend on an **always-on** instance (e.g., Render Starter/Standard or a dedicated worker). Free-tier instances that spin down after inactivity pause `setInterval` timers until the next HTTP request arrives, which delays scheduled matching, offer expiry, price-approval timeouts, and rematch-decision timeouts.
+- **Multi-instance safety (`JobLock`):** Each job tick acquires an atomic MongoDB lease in the `joblocks` collection (`runWithJobLock`), ensuring only one instance executes each tick when scaled horizontally.
+- **Shared rate limiting (`RateLimitBucket`):** `createRateLimiter` stores counters in MongoDB (`ratelimitbuckets` with a TTL index on `resetAt`) so rate limits apply across all instances.
+
 > **Status:** PROTOTYPE DEPLOYMENT SPECIFICATION
 >
 > This document defines how to run RouteBite locally and how to deploy the first working prototype with the smallest possible operational surface.

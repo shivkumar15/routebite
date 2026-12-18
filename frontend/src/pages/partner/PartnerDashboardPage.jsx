@@ -5,6 +5,7 @@ import LocationPicker from '../../components/location/LocationPicker.jsx';
 import OrderChatWidget from '../../components/chat/OrderChatWidget.jsx';
 import ActiveDeliveryCard from '../../components/partner/ActiveDeliveryCard.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { socket } from '../../socket/socket.js';
 import { isCompleteLocation, locationToApiPayload } from '../../utils/location.js';
 
 function createEmptyTripForm() {
@@ -121,6 +122,31 @@ export default function PartnerDashboardPage() {
 
   useEffect(() => {
     loadDashboard();
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => {
+      loadDashboard();
+    };
+
+    socket.connect();
+    socket.on('price:approved', refresh);
+    socket.on('price:rejected', refresh);
+    socket.on('price:timed-out', refresh);
+    socket.on('topup:paid', refresh);
+    socket.on('topup:expired', refresh);
+    socket.on('order:cancelled', refresh);
+    socket.on('order:released', refresh);
+
+    return () => {
+      socket.off('price:approved', refresh);
+      socket.off('price:rejected', refresh);
+      socket.off('price:timed-out', refresh);
+      socket.off('topup:paid', refresh);
+      socket.off('topup:expired', refresh);
+      socket.off('order:cancelled', refresh);
+      socket.off('order:released', refresh);
+    };
   }, []);
 
   useEffect(() => {

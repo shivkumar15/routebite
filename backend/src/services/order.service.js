@@ -1,9 +1,12 @@
-import { DELIVERY_OPERATION_LIMITS } from '../constants/delivery.constants.js';
+import { env } from '../config/env.js';
+import { DELIVERY_OPERATION_LIMITS, TOPUP_TIMING } from '../constants/delivery.constants.js';
 import { DELIVERY_TYPE, MAX_ASAP_DELIVERY_MINUTES, ORDER_STATUS } from '../constants/order.constants.js';
 import { Order } from '../models/order.model.js';
 import { Rating } from '../models/rating.model.js';
 import { UploadAsset } from '../models/upload-asset.model.js';
+import { User } from '../models/user.model.js';
 import { AppError } from '../utils/app-error.js';
+import { getCustomerCancellationEligibility } from '../utils/order-rules.js';
 import { calculateCheckoutPricing } from './pricing.service.js';
 import { createAuthenticatedAssetUrl } from './upload.service.js';
 
@@ -61,12 +64,37 @@ function safePriceAdjustment(order, receiptUrl = null) {
   return {
     status: adjustment?.status ?? 'NONE',
     actualFoodCostPaise: adjustment?.actualFoodCostPaise ?? null,
+    quotePaise: adjustment?.quotePaise ?? adjustment?.actualFoodCostPaise ?? null,
+    quotedAt: adjustment?.quotedAt ?? adjustment?.reportedAt ?? null,
+    quoteAttached: Boolean(adjustment?.quoteAssetId ?? adjustment?.receiptAssetId),
+    paymentProofAttached: Boolean(adjustment?.paymentProofAssetId),
+    paymentProofSubmittedAt: adjustment?.paymentProofSubmittedAt ?? null,
+    amountPaidPaise: adjustment?.amountPaidPaise ?? null,
+    finalChargedPaise: adjustment?.finalChargedPaise ?? null,
+    differenceToPayPaise: adjustment?.differenceToPayPaise ?? null,
+    approvedAt: adjustment?.approvedAt ?? null,
+    topupStatus: adjustment?.topupStatus ?? 'NONE',
+    topupDueAt: adjustment?.topupDueAt ?? null,
+    reportedProblemAt: adjustment?.reportedProblemAt ?? null,
+    reportedProblemMessage: adjustment?.reportedProblemMessage ?? null,
+    topupTiming: TOPUP_TIMING,
+    foodPurchaseCommitted: Boolean(adjustment?.foodPurchaseCommitted),
     differencePaise: adjustment?.differencePaise ?? null,
     receiptAttached: Boolean(adjustment?.receiptAssetId),
     receiptUrl,
     reportedAt: adjustment?.reportedAt ?? null,
     approvalExpiresAt: adjustment?.approvalExpiresAt ?? null,
     resolvedAt: adjustment?.resolvedAt ?? null,
+    waivedDifferencePaise: adjustment?.waivedDifferencePaise ?? 0,
+    refundDuePaise: adjustment?.refundDuePaise ?? 0,
+    refundDueAt: adjustment?.refundDueAt ?? null,
+    refundChoiceExpiresAt: adjustment?.refundChoiceExpiresAt ?? null,
+    refundChoice: adjustment?.refundChoice ?? 'NONE',
+    refundChoiceAt: adjustment?.refundChoiceAt ?? null,
+    refundedOrCreditedPaise: adjustment?.refundedOrCreditedPaise ?? 0,
+    disputedAt: adjustment?.disputedAt ?? null,
+    disputeReason: adjustment?.disputeReason ?? null,
+    tipOptionEnabled: env.features.enableRiderTipRefundChoice,
   };
 }
 
@@ -91,6 +119,7 @@ function safeRecovery(order) {
     reason: recovery.reason ?? null,
     occurredAt: recovery.occurredAt ?? null,
     rematchCount: recovery.rematchCount ?? 0,
+    rematchDecisionExpiresAt: recovery.rematchDecisionExpiresAt ?? null,
   };
 }
 
@@ -105,9 +134,12 @@ function safeRating(rating) {
 }
 
 function toSafeOrder(order, rating = null, receiptUrl = null) {
+  const { cancellable, cancelBlockedReason } = getCustomerCancellationEligibility(order);
   return {
     id: order._id.toString(),
     status: order.status,
+    cancellable,
+    cancelBlockedReason,
     vendorDisplayName: order.vendorDisplayName,
     requestedItems: order.requestedItems,
     pickupInstructions: order.pickupInstructions,
@@ -161,6 +193,14 @@ function buildDraftFields(payload, now = new Date()) {
 }
 
 export async function createDraftOrder({ customerId, payload }) {
+  const customer = await User.findById(customerId).select('orderingBlockedReason').lean();
+  if (customer?.orderingBlockedReason) {
+    throw new AppError(customer.orderingBlockedReason, {
+      statusCode: 403,
+      code: 'ORDERING_BLOCKED',
+    });
+  }
+
   const order = await Order.create({
     customerId,
     status: ORDER_STATUS.DRAFT,
@@ -170,9 +210,17 @@ export async function createDraftOrder({ customerId, payload }) {
   return toSafeOrder(order);
 }
 
+function getDisplayReceiptAssetId(order) {
+  return (
+    order.priceAdjustment?.paymentProofAssetId?.toString?.() ??
+    order.priceAdjustment?.receiptAssetId?.toString?.() ??
+    null
+  );
+}
+
 async function resolveReceiptUrls(orders) {
   const receiptIds = orders
-    .map((order) => order.priceAdjustment?.receiptAssetId?.toString?.())
+    .map((order) => getDisplayReceiptAssetId(order))
     .filter(Boolean);
 
   if (!receiptIds.length) {
@@ -209,7 +257,7 @@ export async function listCustomerOrders(customerId) {
   );
 
   return orders.map((order) => {
-    const receiptId = order.priceAdjustment?.receiptAssetId?.toString?.();
+    const receiptId = getDisplayReceiptAssetId(order);
     return toSafeOrder(
       order,
       ratingByOrderId.get(order._id.toString()),
@@ -232,7 +280,7 @@ export async function getCustomerOrder({ customerId, orderId }) {
     Rating.findOne({ orderId: order._id, customerId }).lean(),
     resolveReceiptUrls([order]),
   ]);
-  const receiptId = order.priceAdjustment?.receiptAssetId?.toString?.();
+  const receiptId = getDisplayReceiptAssetId(order);
   return toSafeOrder(
     order,
     rating,

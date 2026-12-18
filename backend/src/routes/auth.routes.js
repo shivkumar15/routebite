@@ -2,10 +2,13 @@ import { Router } from 'express';
 import {
   login,
   logout,
+  logoutAll,
   me,
   register,
   requestEmailVerification,
   requestPhoneVerification,
+  revokeSession,
+  sessions,
   verifyEmailVerification,
   verifyPhoneVerification,
 } from '../controllers/auth.controller.js';
@@ -31,9 +34,19 @@ const otpRateLimiter = createRateLimiter({
   keyPrefix: 'auth-otp',
 });
 
+const loginAccountRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  keyPrefix: 'auth-login-account',
+  keyGenerator: (req) => String(req.body?.emailOrPhone ?? '').trim().toLowerCase() || req.ip,
+});
+
 router.post('/register', authRateLimiter, registerValidators, validateRequest, register);
-router.post('/login', authRateLimiter, loginValidators, validateRequest, login);
+router.post('/login', authRateLimiter, loginAccountRateLimiter, loginValidators, validateRequest, login);
 router.post('/logout', logout);
+router.post('/logout-all', requireAuth, logoutAll);
+router.get('/sessions', requireAuth, sessions);
+router.delete('/sessions/:sessionId', requireAuth, revokeSession);
 router.get('/me', requireAuth, me);
 
 router.post('/email-otp/request', otpRateLimiter, requireAuth, requestEmailVerification);

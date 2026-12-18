@@ -4,6 +4,7 @@ import { PARTNER_VERIFICATION_STATUS } from '../constants/partner.constants.js';
 import { env } from '../config/env.js';
 import { Partner } from '../models/partner.model.js';
 import { User } from '../models/user.model.js';
+import { validateAndTouchSession } from '../services/session.service.js';
 import { AppError } from '../utils/app-error.js';
 
 export async function requireAuth(req, res, next) {
@@ -29,7 +30,28 @@ export async function requireAuth(req, res, next) {
 
     const user = await User.findById(payload.sub).select('tokenVersion role');
 
-    if (!user || user.tokenVersion !== payload.tokenVersion) {
+    if (!user || user.tokenVersion !== payload.tokenVersion || !payload.sid) {
+      throw new AppError('Your session is no longer valid.', {
+        statusCode: 401,
+        code: 'INVALID_SESSION',
+      });
+    }
+
+    const isPartner = Boolean(
+      await Partner.exists({
+        userId: user._id,
+        verificationStatus: PARTNER_VERIFICATION_STATUS.APPROVED,
+      }),
+    );
+
+    const session = await validateAndTouchSession({
+      userId: user._id,
+      sessionId: payload.sid,
+      role: user.role,
+      isPartner,
+    });
+
+    if (!session) {
       throw new AppError('Your session is no longer valid.', {
         statusCode: 401,
         code: 'INVALID_SESSION',
@@ -39,6 +61,9 @@ export async function requireAuth(req, res, next) {
     req.auth = {
       userId: user._id.toString(),
       role: user.role,
+      sessionId: payload.sid,
+      sessionDbId: session._id.toString(),
+      isPartner,
     };
 
     return next();

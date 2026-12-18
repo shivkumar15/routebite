@@ -7,6 +7,8 @@ process.env.JWT_SECRET ??= 'test-jwt-secret-that-is-long-enough-for-routebite-te
 process.env.CLIENT_ORIGIN ??= 'http://localhost:5173';
 
 const { AUTH_COOKIE_NAME } = await import('../../src/constants/auth.constants.js');
+const { Partner } = await import('../../src/models/partner.model.js');
+const { Session } = await import('../../src/models/session.model.js');
 const { User } = await import('../../src/models/user.model.js');
 const { default: app } = await import('../../src/app.js');
 
@@ -29,19 +31,30 @@ describe('Phase 17 chat route contract', () => {
 
   test('rejects invalid orderId, empty messages, and messages over 2000 chars', async () => {
     const userId = '507f1f77bcf86cd799439022';
+    const sessionId = 'test-session-id-chat';
     const token = jwt.sign(
-      { sub: userId, role: 'USER', tokenVersion: 0 },
+      { sub: userId, role: 'USER', tokenVersion: 0, sid: sessionId },
       process.env.JWT_SECRET,
       { expiresIn: '1h' },
     );
 
     const originalFindById = User.findById;
+    const originalPartnerExists = Partner.exists;
+    const originalSessionFindOne = Session.findOne;
     User.findById = () => ({
       select: async () => ({
         _id: userId,
         role: 'USER',
         tokenVersion: 0,
       }),
+    });
+    Partner.exists = async () => null;
+    Session.findOne = async () => ({
+      _id: '507f1f77bcf86cd799439099',
+      userId,
+      lastSeenAt: new Date(),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      revokedAt: null,
     });
 
     try {

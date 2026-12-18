@@ -40,6 +40,8 @@ export default function AdminOrderDetailPage() {
   const { orderId } = useParams();
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState('');
+  const [partialRupees, setPartialRupees] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -86,7 +88,33 @@ export default function AdminOrderDetailPage() {
     earning,
     demoLedger,
     timeline,
+    sla,
   } = detail;
+
+  async function handleAdminResolve(action) {
+    setBusyAction(action);
+    setError('');
+    try {
+      const payload = { action };
+      if (action === 'PARTIAL_REFUND') {
+        const paise = Math.round(Number(partialRupees) * 100);
+        if (!Number.isSafeInteger(paise) || paise <= 0) {
+          setError('Enter a valid partial refund amount in rupees.');
+          setBusyAction('');
+          return;
+        }
+        payload.partialAmountPaise = paise;
+      }
+      const { data } = await api.post(`/admin/orders/${orderId}/resolve`, payload);
+      setDetail(data.data);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.error?.message ?? 'Could not resolve this order.',
+      );
+    } finally {
+      setBusyAction('');
+    }
+  }
 
   return (
     <main className="admin-ops-shell">
@@ -275,6 +303,31 @@ export default function AdminOrderDetailPage() {
             <DataRow label="Rematch count" value={String(order.recovery.rematchCount)} />
             <DataRow label="Excluded partners" value={order.recovery.excludedPartnerIds.length ? order.recovery.excludedPartnerIds.map((id) => `#${id.slice(-6).toUpperCase()}`).join(', ') : 'None'} />
           </div>
+          {sla ? (
+            <div className="admin-inline-warning">
+              <strong>{sla.breached ? 'SLA BREACHED' : 'Operations SLA active'}</strong>
+              <span> · Deadline: {when(sla.deadlineAt)} ({Math.ceil(sla.remainingSeconds / 60)} min remaining)</span>
+            </div>
+          ) : null}
+          {order.status === 'ADMIN_REVIEW_REQUIRED' ? (
+            <div className="review-actions">
+              <button className="primary-button" type="button" disabled={Boolean(busyAction)} onClick={() => handleAdminResolve('REASSIGN')}>
+                {busyAction === 'REASSIGN' ? 'Reassigning…' : 'Reassign'}
+              </button>
+              <button className="secondary-button" type="button" disabled={Boolean(busyAction)} onClick={() => handleAdminResolve('FULL_REFUND')}>
+                {busyAction === 'FULL_REFUND' ? 'Refunding…' : 'Full refund'}
+              </button>
+              <input
+                inputMode="decimal"
+                placeholder="Partial ₹"
+                value={partialRupees}
+                onChange={(event) => setPartialRupees(event.target.value)}
+              />
+              <button className="secondary-button" type="button" disabled={Boolean(busyAction)} onClick={() => handleAdminResolve('PARTIAL_REFUND')}>
+                {busyAction === 'PARTIAL_REFUND' ? 'Refunding…' : 'Partial refund'}
+              </button>
+            </div>
+          ) : null}
         </article>
 
         <article className="admin-detail-card span-two timeline-card">

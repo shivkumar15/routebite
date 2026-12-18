@@ -188,6 +188,16 @@ export async function listPendingPartners() {
       collegeName: partner.collegeIdentity.collegeName,
       enrollmentNumber: partner.collegeIdentity.enrollmentNumber,
       submittedAt: partner.createdAt,
+      stats: {
+        refusalCount: partner.refusalCount ?? 0,
+        completedOrderCount: partner.completedOrderCount ?? 0,
+        refusalRate:
+          (partner.refusalCount ?? 0) /
+          Math.max(1, (partner.completedOrderCount ?? 0) + (partner.refusalCount ?? 0)),
+        locationFlagged: Boolean(partner.locationFlagged),
+        locationFlagReason: partner.locationFlagReason ?? null,
+        refusalCooldownUntil: partner.refusalCooldownUntil ?? null,
+      },
       reviewAssets: {
         profilePhotoUrl: profilePhoto ? createAuthenticatedAssetUrl(profilePhoto) : null,
         collegeIdUrl: collegeId ? createAuthenticatedAssetUrl(collegeId) : null,
@@ -275,4 +285,54 @@ export async function rejectPartner({ partnerId, adminUserId, reason }) {
   }
 
   return toSafePartner(updated);
+}
+
+export async function listPartnerOperationsStats() {
+  const partners = await Partner.find({
+    verificationStatus: PARTNER_VERIFICATION_STATUS.APPROVED,
+  })
+    .populate('userId', 'name email phone')
+    .sort({ locationFlagged: -1, refusalCount: -1, createdAt: -1 })
+    .lean();
+
+  return partners.map((partner) => ({
+    id: partner._id.toString(),
+    name: partner.userId?.name ?? 'Partner',
+    email: partner.userId?.email ?? null,
+    availabilityStatus: partner.availabilityStatus,
+    completedOrderCount: partner.completedOrderCount ?? 0,
+    refusalCount: partner.refusalCount ?? 0,
+    refusalRate:
+      (partner.refusalCount ?? 0) /
+      Math.max(1, (partner.completedOrderCount ?? 0) + (partner.refusalCount ?? 0)),
+    locationFlagged: Boolean(partner.locationFlagged),
+    locationFlagReason: partner.locationFlagReason ?? null,
+    refusalCooldownUntil: partner.refusalCooldownUntil ?? null,
+  }));
+}
+
+export async function clearPartnerLocationFlag({ partnerId }) {
+  const updated = await Partner.findByIdAndUpdate(
+    partnerId,
+    {
+      $set: {
+        locationFlagged: false,
+        locationFlagReason: null,
+        locationFlaggedAt: null,
+      },
+    },
+    { returnDocument: 'after' },
+  );
+
+  if (!updated) {
+    throw new AppError('Partner not found.', {
+      statusCode: 404,
+      code: 'PARTNER_NOT_FOUND',
+    });
+  }
+
+  return {
+    id: updated._id.toString(),
+    locationFlagged: Boolean(updated.locationFlagged),
+  };
 }

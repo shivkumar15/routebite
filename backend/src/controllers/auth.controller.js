@@ -6,6 +6,8 @@ import { env } from '../config/env.js';
 import {
   getCurrentUser,
   loginUser,
+  logoutAllSessionsForUser,
+  logoutByToken,
   registerUser,
   requestEmailOtp,
   requestPhoneOtp,
@@ -13,6 +15,11 @@ import {
   verifyPhoneOtp,
 } from '../services/auth.service.js';
 import { getPartnerCapabilityForUser } from '../services/partner.service.js';
+import {
+  disconnectUserSockets,
+  listUserSessions,
+  revokeSessionByObjectId,
+} from '../services/session.service.js';
 
 function cookieOptions() {
   return {
@@ -30,7 +37,11 @@ function setAuthCookie(res, token) {
 
 export async function register(req, res, next) {
   try {
-    const result = await registerUser(req.body);
+    const result = await registerUser({
+      ...req.body,
+      userAgent: req.get('user-agent'),
+      ip: req.ip,
+    });
     setAuthCookie(res, result.token);
 
     res.status(201).json({
@@ -48,7 +59,11 @@ export async function register(req, res, next) {
 
 export async function login(req, res, next) {
   try {
-    const result = await loginUser(req.body);
+    const result = await loginUser({
+      ...req.body,
+      userAgent: req.get('user-agent'),
+      ip: req.ip,
+    });
     setAuthCookie(res, result.token);
 
     res.status(200).json({
@@ -60,18 +75,86 @@ export async function login(req, res, next) {
   }
 }
 
-export function logout(req, res) {
-  res.clearCookie(AUTH_COOKIE_NAME, {
-    httpOnly: true,
-    secure: env.nodeEnv === 'production',
-    sameSite: 'lax',
-    path: '/',
-  });
+export async function logout(req, res, next) {
+  try {
+    await logoutByToken(req.cookies?.[AUTH_COOKIE_NAME]);
+    res.clearCookie(AUTH_COOKIE_NAME, {
+      httpOnly: true,
+      secure: env.nodeEnv === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
 
-  res.status(200).json({
-    success: true,
-    data: null,
-  });
+    res.status(200).json({
+      success: true,
+      data: null,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function logoutAll(req, res, next) {
+  try {
+    const result = await logoutAllSessionsForUser(req.auth.userId);
+    res.clearCookie(AUTH_COOKIE_NAME, {
+      httpOnly: true,
+      secure: env.nodeEnv === 'production',
+      sameSite: 'lax',
+      path: '/',
+    });
+
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function sessions(req, res, next) {
+  try {
+    const items = await listUserSessions({
+      userId: req.auth.userId,
+      currentSessionId: req.auth.sessionId,
+      role: req.auth.role,
+      isPartner: req.auth.isPartner,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: { sessions: items },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function revokeSession(req, res, next) {
+  try {
+    const revoked = await revokeSessionByObjectId({
+      id: req.params.sessionId,
+      userId: req.auth.userId,
+    });
+
+    if (revoked && req.params.sessionId === req.auth.sessionDbId) {
+      disconnectUserSockets({ userId: req.auth.userId, sessionId: req.auth.sessionId });
+      res.clearCookie(AUTH_COOKIE_NAME, {
+        httpOnly: true,
+        secure: env.nodeEnv === 'production',
+        sameSite: 'lax',
+        path: '/',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: { revoked: Boolean(revoked) },
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function me(req, res, next) {

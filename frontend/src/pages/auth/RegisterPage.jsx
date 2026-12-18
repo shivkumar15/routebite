@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import PasswordInput from '../../components/common/PasswordInput.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import '../../styles/terms.css';
 
@@ -69,8 +70,7 @@ export default function RegisterPage() {
           </label>
           <label>
             Password
-            <input
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               minLength="8"
               value={form.password}

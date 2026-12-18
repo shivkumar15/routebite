@@ -10,6 +10,10 @@ export const createPaymentValidators = [
     .trim()
     .isLength({ min: 8, max: 120 })
     .withMessage('Idempotency-Key must be between 8 and 120 characters.'),
+  body('useWalletBalance')
+    .optional()
+    .isBoolean()
+    .withMessage('useWalletBalance must be a boolean.'),
 ];
 
 export const verifyPaymentValidators = [

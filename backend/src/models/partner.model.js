@@ -114,6 +114,59 @@ const partnerSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    locationHistory: {
+      type: [
+        new mongoose.Schema(
+          {
+            coordinates: { type: [Number], required: true },
+            accuracyMeters: { type: Number, default: null },
+            recordedAt: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    locationFlagged: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    locationFlagReason: {
+      type: String,
+      default: null,
+      maxlength: 300,
+    },
+    locationFlaggedAt: {
+      type: Date,
+      default: null,
+    },
+    refusalCooldownUntil: {
+      type: Date,
+      default: null,
+    },
+    refusalCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    priceMismatchFlagged: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    priceMismatchFlaggedAt: {
+      type: Date,
+      default: null,
+    },
+    priceIncreaseBlocked: {
+      type: Boolean,
+      default: false,
+    },
+    priceMismatchClearedAt: {
+      type: Date,
+      default: null,
+    },
     activeOrderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Order',

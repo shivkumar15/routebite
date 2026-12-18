@@ -1,7 +1,11 @@
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
-import { DELIVERY_OPERATION_LIMITS } from '../constants/delivery.constants.js';
+import {
+  DELIVERY_OPERATION_LIMITS,
+  DIFFERENCE_REFUND_CHOICE_TIMEOUT_HOURS,
+  PRICE_ADJUSTMENT_STATUS,
+} from '../constants/delivery.constants.js';
 import { ORDER_STATUS } from '../constants/order.constants.js';
 import { PARTNER_AVAILABILITY_STATUS } from '../constants/partner.constants.js';
 import { Order } from '../models/order.model.js';
@@ -13,6 +17,12 @@ import {
   closeConversationsForOrder,
   emitChatConversationsClosed,
 } from './chat.service.js';
+import {
+  calculateOwedDifferencePaise,
+  formatRupees,
+  getTotalConfirmedPaidPaise,
+} from './difference-refund.service.js';
+import { notify } from './notification.service.js';
 
 function emitToUser(userId, eventName, payload) {
   if (!userId) return;
@@ -301,9 +311,44 @@ export async function verifyDeliveryOtpAndComplete({ partnerId, otp }, now = new
         });
       }
 
+      const priceAdjustmentUpdate = {};
+      let differenceNotice = null;
+      if (order.priceAdjustment?.status === PRICE_ADJUSTMENT_STATUS.AUTO_DECREASED) {
+        const amountPaidPaise = await getTotalConfirmedPaidPaise(order._id, session);
+        const { refundablePaise, waivedPaise } = calculateOwedDifferencePaise({
+          amountPaidPaise,
+          finalCustomerTotalPaise: order.pricing.finalCustomerTotalPaise,
+        });
+        priceAdjustmentUpdate['priceAdjustment.waivedDifferencePaise'] = waivedPaise;
+        priceAdjustmentUpdate['priceAdjustment.refundDuePaise'] = refundablePaise;
+        priceAdjustmentUpdate['priceAdjustment.refundDueAt'] =
+          refundablePaise > 0 ? now : null;
+        priceAdjustmentUpdate['priceAdjustment.refundChoiceExpiresAt'] =
+          refundablePaise > 0
+            ? new Date(
+                now.getTime() + DIFFERENCE_REFUND_CHOICE_TIMEOUT_HOURS * 60 * 60 * 1000,
+              )
+            : null;
+        if (refundablePaise > 0) {
+          differenceNotice = {
+            refundDuePaise: refundablePaise,
+            estimatedFoodCostPaise: order.pricing.estimatedFoodCostPaise,
+            actualFoodCostPaise: order.priceAdjustment.actualFoodCostPaise,
+            refundChoiceExpiresAt:
+              priceAdjustmentUpdate['priceAdjustment.refundChoiceExpiresAt'],
+          };
+        }
+      }
+
       const completedOrder = await Order.findOneAndUpdate(
         { _id: order._id, status: ORDER_STATUS.DELIVERED },
-        { $set: { status: ORDER_STATUS.COMPLETED, completedAt: now } },
+        {
+          $set: {
+            status: ORDER_STATUS.COMPLETED,
+            completedAt: now,
+            ...priceAdjustmentUpdate,
+          },
+        },
         { returnDocument: 'after', session, runValidators: true },
       );
 
@@ -320,6 +365,9 @@ export async function verifyDeliveryOtpAndComplete({ partnerId, otp }, now = new
         deliveredAt: completedOrder.deliveredAt,
         completedAt: completedOrder.completedAt,
         earningPaise: baseEarningPaise,
+        refundDuePaise: completedOrder.priceAdjustment?.refundDuePaise ?? 0,
+        waivedDifferencePaise: completedOrder.priceAdjustment?.waivedDifferencePaise ?? 0,
+        differenceNotice,
       };
 
       closedConversations = await closeConversationsForOrder({
@@ -350,6 +398,29 @@ export async function verifyDeliveryOtpAndComplete({ partnerId, otp }, now = new
   emitToUser(customerId, 'order:completed', event);
   emitToUser(partnerUserId, 'order:completed', event);
   emitChatConversationsClosed(closedConversations);
+
+  if (completed.differenceNotice) {
+    const notice = completed.differenceNotice;
+    const body = `Good news. Your food cost Rs ${formatRupees(notice.actualFoodCostPaise)} instead of Rs ${formatRupees(notice.estimatedFoodCostPaise)}. Choose how to get your Rs ${formatRupees(notice.refundDuePaise)} back.`;
+
+    emitToUser(customerId, 'order:difference-refund-due', {
+      orderId: completed.id,
+      refundDuePaise: notice.refundDuePaise,
+      estimatedFoodCostPaise: notice.estimatedFoodCostPaise,
+      actualFoodCostPaise: notice.actualFoodCostPaise,
+      refundChoiceExpiresAt: notice.refundChoiceExpiresAt,
+      message: body,
+    });
+
+    await notify({
+      userId: customerId,
+      type: 'DIFFERENCE_REFUND_DUE',
+      orderId: completed.id,
+      title: 'Choose your refund method',
+      body,
+      sendEmail: true,
+    });
+  }
 
   return completed;
 }

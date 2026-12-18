@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import {
   PAYMENT_CURRENCY,
+  PAYMENT_KIND,
   PAYMENT_MODE,
   PAYMENT_PROVIDER,
   PAYMENT_STATUS,
@@ -32,6 +33,13 @@ const paymentSchema = new mongoose.Schema(
       default: PAYMENT_MODE.TEST,
       required: true,
     },
+    kind: {
+      type: String,
+      enum: Object.values(PAYMENT_KIND),
+      default: PAYMENT_KIND.ORDER,
+      required: true,
+      index: true,
+    },
     currency: {
       type: String,
       default: PAYMENT_CURRENCY,
@@ -57,6 +65,15 @@ const paymentSchema = new mongoose.Schema(
       validate: {
         validator: Number.isSafeInteger,
         message: 'Payment amount must be an integer number of paise.',
+      },
+    },
+    walletAppliedPaise: {
+      type: Number,
+      default: 0,
+      min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: 'Wallet applied amount must be an integer number of paise.',
       },
     },
     idempotencyKey: {
@@ -96,6 +113,28 @@ const paymentSchema = new mongoose.Schema(
     },
     confirmedAt: { type: Date, default: null },
     failedAt: { type: Date, default: null },
+    refundedAmountPaise: {
+      type: Number,
+      default: 0,
+      min: 0,
+      validate: {
+        validator: Number.isSafeInteger,
+        message: 'Refunded amount must be an integer number of paise.',
+      },
+    },
+    providerRefundId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    refundRequestedAt: { type: Date, default: null },
+    refundedAt: { type: Date, default: null },
+    refundFailureReason: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -112,7 +151,11 @@ paymentSchema.index(
   { unique: true, partialFilterExpression: { providerPaymentId: { $type: 'string' } } },
 );
 paymentSchema.index(
-  { orderId: 1, activeAttempt: 1 },
+  { providerRefundId: 1 },
+  { unique: true, partialFilterExpression: { providerRefundId: { $type: 'string' } } },
+);
+paymentSchema.index(
+  { orderId: 1, kind: 1, activeAttempt: 1 },
   { unique: true, partialFilterExpression: { activeAttempt: true } },
 );
 paymentSchema.index({ orderId: 1, createdAt: -1 });

@@ -11,6 +11,15 @@ const verificationSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const loginSecuritySchema = new mongoose.Schema(
+  {
+    failedAttempts: { type: Number, default: 0, min: 0 },
+    lastFailedAt: { type: Date, default: null },
+    lockedUntil: { type: Date, default: null },
+  },
+  { _id: false },
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -62,6 +71,16 @@ const userSchema = new mongoose.Schema(
     phoneVerification: {
       type: verificationSchema,
       default: () => ({}),
+    },
+    loginSecurity: {
+      type: loginSecuritySchema,
+      default: () => ({}),
+    },
+    orderingBlockedReason: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 500,
     },
   },
   {

@@ -1,8 +1,22 @@
 import {
   createOrReusePaymentAttempt,
+  createOrReuseTopupPayment,
   getLatestCustomerPayment,
   verifyAndConfirmPayment,
 } from '../services/payment.service.js';
+
+export async function createTopupCheckout(req, res, next) {
+  try {
+    const result = await createOrReuseTopupPayment({
+      customerId: req.auth.userId,
+      orderId: req.params.orderId,
+    });
+
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function createPayment(req, res, next) {
   try {
@@ -10,6 +24,7 @@ export async function createPayment(req, res, next) {
       customerId: req.auth.userId,
       orderId: req.params.orderId,
       idempotencyKey: req.get('Idempotency-Key'),
+      useWalletBalance: Boolean(req.body?.useWalletBalance),
     });
 
     res.status(200).json({ success: true, data: result });

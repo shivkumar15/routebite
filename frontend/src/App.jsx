@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom';
+import NotificationBell from './components/common/NotificationBell.jsx';
 import AdminOrderDetailPage from './pages/admin/AdminOrderDetailPage.jsx';
 import AdminOrdersPage from './pages/admin/AdminOrdersPage.jsx';
 import PartnerReviewPage from './pages/admin/PartnerReviewPage.jsx';
@@ -23,7 +24,9 @@ import ProtectedRoute from './routes/ProtectedRoute.jsx';
 
 export default function App() {
   return (
-    <Routes>
+    <>
+      <NotificationBell />
+      <Routes>
       <Route path="/" element={<HomePage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/login" element={<LoginPage />} />
@@ -149,5 +152,6 @@ export default function App() {
         }
       />
     </Routes>
+    </>
   );
 }

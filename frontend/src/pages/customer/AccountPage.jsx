@@ -1,20 +1,102 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../api/axios.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 
+function formatDeviceLabel(userAgent = '') {
+  const ua = String(userAgent);
+  let browser = 'Browser';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+  else if (/Chrome\//i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua)) browser = 'Safari';
+
+  let os = '';
+  if (/iPhone|iPad/i.test(ua)) os = 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Windows/i.test(ua)) os = 'Windows';
+  else if (/Macintosh|Mac OS/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  return os ? `${browser} on ${os}` : browser;
+}
+
 export default function AccountPage() {
-  const { user, partner, logout, refreshSession } = useAuth();
+  const { user, partner, logout, logoutAll, refreshSession } = useAuth();
   const navigate = useNavigate();
   const [otp, setOtp] = useState('');
   const [otpRequested, setOtpRequested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [sessions, setSessions] = useState([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [wallet, setWallet] = useState({ balancePaise: 0, transactions: [] });
+  const [walletLoading, setWalletLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    api.get('/auth/sessions')
+      .then(({ data }) => {
+        if (active) setSessions(data.data?.sessions ?? []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setSessionsLoading(false);
+      });
+    api.get('/wallet')
+      .then(({ data }) => {
+        if (active) {
+          setWallet({
+            balancePaise: data.balancePaise ?? 0,
+            transactions: data.transactions ?? [],
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setWalletLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleLogout() {
     await logout();
     navigate('/', { replace: true });
+  }
+
+  async function handleLogoutAll() {
+    setBusy(true);
+    setError('');
+    try {
+      await logoutAll();
+      navigate('/login', { replace: true });
+    } catch {
+      setError('Could not sign out of all devices.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevokeSession(sessionId, isCurrent) {
+    setBusy(true);
+    setError('');
+    try {
+      await api.delete(`/auth/sessions/${sessionId}`);
+      if (isCurrent) {
+        await logout();
+        navigate('/login', { replace: true });
+        return;
+      }
+      setSessions((current) => current.filter((item) => item.id !== sessionId));
+    } catch {
+      setError('Could not revoke device session.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function requestOtp() {
@@ -151,10 +233,70 @@ export default function AccountPage() {
           </section>
         ) : null}
 
+        <section className="account-section">
+          <h2>RouteBite Wallet</h2>
+          {walletLoading ? (
+            <p className="form-intro">Loading wallet…</p>
+          ) : (
+            <>
+              <div className="partner-status-row">
+                <span>Available balance</span>
+                <strong>₹{(Number(wallet.balancePaise ?? 0) / 100).toFixed(2)}</strong>
+              </div>
+              {wallet.transactions.length > 0 ? (
+                <div className="order-list" style={{ marginTop: '0.75rem' }}>
+                  {wallet.transactions.map((tx) => (
+                    <div className="partner-status-row" key={tx._id}>
+                      <div>
+                        <strong>{tx.type === 'CREDIT' ? '+' : '−'}₹{(Number(tx.amountPaise ?? 0) / 100).toFixed(2)}</strong>
+                        <div><small>{tx.reason} · {new Date(tx.createdAt).toLocaleString()}</small></div>
+                      </div>
+                      <span>{tx.type}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="form-intro">No wallet transactions yet.</p>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="account-section">
+          <h2>Active devices</h2>
+          {sessionsLoading ? (
+            <p className="form-intro">Loading active sessions…</p>
+          ) : sessions.length === 0 ? (
+            <p className="form-intro">No active sessions found.</p>
+          ) : (
+            <div className="order-list">
+              {sessions.map((session) => (
+                <div className="partner-status-row" key={session.id}>
+                  <div>
+                    <strong>{session.isCurrent ? 'This device' : 'Other device'} · {formatDeviceLabel(session.userAgent)}</strong>
+                    <div><small>Last active {new Date(session.lastSeenAt).toLocaleString()}</small></div>
+                  </div>
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleRevokeSession(session.id, session.isCurrent)}
+                  >
+                    Revoke
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {message ? <p className="success-message">{message}</p> : null}
         {error ? <p className="form-error">{error}</p> : null}
 
-        <button className="secondary-button" type="button" onClick={handleLogout}>Sign out</button>
+        <div className="account-action-row">
+          <button className="secondary-button" type="button" disabled={busy} onClick={handleLogout}>Sign out</button>
+          <button className="secondary-button" type="button" disabled={busy} onClick={handleLogoutAll}>Sign out all devices</button>
+        </div>
       </section>
     </main>
   );

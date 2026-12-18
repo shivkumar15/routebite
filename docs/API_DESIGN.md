@@ -184,7 +184,8 @@ Prototype authentication uses:
 ```text
 email/phone + password
 bcrypt password hash
-JWT stored in HttpOnly cookie
+JWT (with session ID + tokenVersion) stored in HttpOnly cookie
+Server-side Session records (hashed sessionId, idle expiry, 7-day hard cap, revocation)
 ```
 
 Recommended cookie properties in production:
@@ -348,9 +349,27 @@ Response contains safe user profile only.
 
 ## POST `/api/v1/auth/logout`
 
-Clears the auth cookie.
+Revokes the current server-side session, disconnects its sockets, and clears the auth cookie.
 
 Must be safe to call even when already logged out.
+
+---
+
+## POST `/api/v1/auth/logout-all`
+
+Requires authentication. Revokes all active sessions for the current user, increments `tokenVersion`, disconnects all active sockets for the user, and clears the auth cookie.
+
+---
+
+## GET `/api/v1/auth/sessions`
+
+Requires authentication. Lists active (non-revoked, non-expired) sessions for the current user (`id`, `userAgent`, `ip`, `createdAt`, `lastSeenAt`, `expiresAt`, `isCurrent`).
+
+---
+
+## DELETE `/api/v1/auth/sessions/:sessionId`
+
+Requires authentication. Revokes a specific session belonging to the current user.
 
 ---
 

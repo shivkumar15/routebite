@@ -2,13 +2,24 @@ import bcrypt from 'bcrypt';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { User } from '../models/user.model.js';
-import { USER_ROLES, AUTH_TOKEN_TTL } from '../constants/auth.constants.js';
+import {
+  USER_ROLES,
+  AUTH_TOKEN_TTL,
+  LOGIN_LOCKOUT_DURATION_MS,
+  LOGIN_MAX_FAILED_ATTEMPTS,
+} from '../constants/auth.constants.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/app-error.js';
 import {
   sendEmailVerificationOtp,
   sendRegistrationWelcomeEmail,
 } from './email.service.js';
+import {
+  createSession,
+  disconnectUserSockets,
+  revokeAllUserSessions,
+  revokeSessionById,
+} from './session.service.js';
 
 const BCRYPT_ROUNDS = 12;
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -27,11 +38,12 @@ function toSafeUser(user) {
   };
 }
 
-function signAuthToken(user) {
+function signAuthToken(user, sessionId) {
   return jwt.sign(
     {
       sub: user._id.toString(),
       tokenVersion: user.tokenVersion,
+      sid: sessionId,
     },
     env.jwtSecret,
     { expiresIn: AUTH_TOKEN_TTL },
@@ -96,7 +108,7 @@ function assertOtpIsUsable(verification) {
   }
 }
 
-export async function registerUser({ name, email, phone, password }) {
+export async function registerUser({ name, email, phone, password, userAgent, ip }) {
   const normalizedEmail = email.trim().toLowerCase();
   const normalizedPhone = phone.trim();
 
@@ -143,14 +155,16 @@ export async function registerUser({ name, email, phone, password }) {
     console.warn('Welcome email could not be sent after registration:', error?.message);
   }
 
+  const { sessionId } = await createSession({ user, userAgent, ip });
+
   return {
     user: toSafeUser(user),
-    token: signAuthToken(user),
+    token: signAuthToken(user, sessionId),
     welcomeEmailDelivery,
   };
 }
 
-export async function loginUser({ emailOrPhone, password }) {
+export async function loginUser({ emailOrPhone, password, userAgent, ip }) {
   const identity = emailOrPhone.trim();
   const lookup = identity.includes('@')
     ? { email: identity.toLowerCase() }
@@ -165,31 +179,81 @@ export async function loginUser({ emailOrPhone, password }) {
     });
   }
 
+  const now = new Date();
+  const lockedUntil = user.loginSecurity?.lockedUntil;
+  if (lockedUntil && lockedUntil.getTime() > now.getTime()) {
+    throw new AppError('Too many failed login attempts. Please try again later.', {
+      statusCode: 429,
+      code: 'ACCOUNT_LOCKED',
+    });
+  }
+
   const passwordMatches = await bcrypt.compare(password, user.passwordHash);
 
   if (!passwordMatches) {
+    const previousFailures =
+      lockedUntil && lockedUntil.getTime() <= now.getTime()
+        ? 0
+        : (user.loginSecurity?.failedAttempts ?? 0);
+    const nextFailures = previousFailures + 1;
+    const isNowLocked = nextFailures >= LOGIN_MAX_FAILED_ATTEMPTS;
+
+    user.loginSecurity = {
+      failedAttempts: nextFailures,
+      lastFailedAt: now,
+      lockedUntil: isNowLocked
+        ? new Date(now.getTime() + LOGIN_LOCKOUT_DURATION_MS)
+        : null,
+    };
+    await user.save();
+
+    if (isNowLocked) {
+      throw new AppError('Too many failed login attempts. Please try again later.', {
+        statusCode: 429,
+        code: 'ACCOUNT_LOCKED',
+      });
+    }
+
     throw new AppError('Invalid email/phone or password.', {
       statusCode: 401,
       code: 'INVALID_CREDENTIALS',
     });
   }
 
-  let welcomeEmailDelivery = 'failed';
-  try {
-    const emailResult = await sendRegistrationWelcomeEmail({
-      email: user.email,
-      name: user.name,
-    });
-    welcomeEmailDelivery = emailResult.delivery;
-  } catch (error) {
-    console.warn('Welcome email could not be sent after registration:', error?.message);
+  if (user.loginSecurity?.failedAttempts || user.loginSecurity?.lockedUntil) {
+    user.loginSecurity = {
+      failedAttempts: 0,
+      lastFailedAt: null,
+      lockedUntil: null,
+    };
+    await user.save();
   }
+
+  const { sessionId } = await createSession({ user, userAgent, ip, now });
 
   return {
     user: toSafeUser(user),
-    token: signAuthToken(user),
-    welcomeEmailDelivery,
+    token: signAuthToken(user, sessionId),
   };
+}
+
+export async function logoutByToken(token) {
+  if (!token) return;
+  try {
+    const payload = jwt.verify(token, env.jwtSecret);
+    if (payload?.sub && payload?.sid) {
+      await revokeSessionById({ sessionId: payload.sid, userId: payload.sub });
+      disconnectUserSockets({ userId: String(payload.sub), sessionId: payload.sid });
+    }
+  } catch {
+    // Token already invalid/expired; cookie will still be cleared.
+  }
+}
+
+export async function logoutAllSessionsForUser(userId) {
+  const revokedCount = await revokeAllUserSessions(userId);
+  disconnectUserSockets({ userId: String(userId) });
+  return { revokedCount };
 }
 
 export async function getCurrentUser(userId) {

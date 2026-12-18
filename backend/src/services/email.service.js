@@ -238,3 +238,49 @@ export async function sendRegistrationWelcomeEmail({ email, name }) {
     failureMessage: 'We could not send the welcome email.',
   });
 }
+
+export async function sendOrderRefundEmail({ email, orderId, amountPaise }) {
+  const rupees = (Number(amountPaise ?? 0) / 100).toFixed(2);
+  const shortOrderId = `#${String(orderId).slice(-6).toUpperCase()}`;
+  const text = `Your payment of Rs ${rupees} for order ${shortOrderId} has been refunded; it can take 5 to 7 working days to show in your account.`;
+
+  return sendGmailMessage({
+    to: email,
+    subject: `RouteBite refund processed for order ${shortOrderId}`,
+    text,
+    html: `
+      <div style="font-family: Arial, sans-serif; color: #24191c; max-width: 480px; margin: 0 auto;">
+        <h2 style="color: #5b2434; margin-bottom: 8px;">Refund processed</h2>
+        <p style="line-height: 1.55;">${text}</p>
+      </div>
+    `,
+    onDevFallback: (reason) => {
+      if (reason) {
+        console.warn(`Gmail API unavailable in development: ${reason}`);
+      }
+      console.log(`RouteBite development refund email for ${maskEmail(email)} (${shortOrderId})`);
+    },
+    failureMessage: 'We could not send the refund notification email.',
+  });
+}
+
+export async function sendNotificationEmail({ email, subject, text }) {
+  return sendGmailMessage({
+    to: email,
+    subject,
+    text,
+    html: `
+      <div style="font-family: Arial, sans-serif; color: #24191c; max-width: 480px; margin: 0 auto;">
+        <h2 style="color: #5b2434; margin-bottom: 8px;">${subject}</h2>
+        <p style="line-height: 1.55;">${text}</p>
+      </div>
+    `,
+    onDevFallback: (reason) => {
+      if (reason) {
+        console.warn(`Gmail API unavailable in development: ${reason}`);
+      }
+      console.log(`RouteBite development notification email for ${maskEmail(email)}: ${subject}`);
+    },
+    failureMessage: 'We could not send the notification email.',
+  });
+}

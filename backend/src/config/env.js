@@ -35,4 +35,7 @@ export const env = {
   googleMaps: {
     apiKey: process.env.GOOGLE_MAPS_API_KEY ?? '',
   },
+  features: {
+    enableRiderTipRefundChoice: process.env.ENABLE_RIDER_TIP_REFUND_CHOICE === 'true',
+  },
 };

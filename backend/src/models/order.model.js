@@ -87,9 +87,53 @@ const priceAdjustmentSchema = new mongoose.Schema(
       ref: 'UploadAsset',
       default: null,
     },
+    quoteAssetId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'UploadAsset',
+      default: null,
+    },
+    quotedAt: { type: Date, default: null },
+    quotePaise: moneyField({ required: false }),
+    paymentProofAssetId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'UploadAsset',
+      default: null,
+    },
+    paymentProofSubmittedAt: { type: Date, default: null },
+    amountPaidPaise: moneyField({ required: false }),
+    finalChargedPaise: moneyField({ required: false }),
+    differenceToPayPaise: moneyField({ required: false }),
+    approvedAt: { type: Date, default: null },
+    topupStatus: {
+      type: String,
+      enum: ['NONE', 'PENDING', 'PAID', 'FAILED', 'EXPIRED'],
+      default: 'NONE',
+    },
+    topupDueAt: { type: Date, default: null },
+    topupReminderSentAt: { type: Date, default: null },
+    topupHalfwayReminderSentAt: { type: Date, default: null },
+    topupFinalReminderSentAt: { type: Date, default: null },
+    reportedProblemAt: { type: Date, default: null },
+    reportedProblemMessage: { type: String, default: null, trim: true, maxlength: 500 },
+    topupPausedAt: { type: Date, default: null },
+    topupRemainingMs: { type: Number, default: null, min: 0 },
+    foodPurchaseCommitted: { type: Boolean, default: false },
     reportedAt: { type: Date, default: null },
     approvalExpiresAt: { type: Date, default: null },
     resolvedAt: { type: Date, default: null },
+    waivedDifferencePaise: { type: Number, default: 0, min: 0 },
+    refundDuePaise: { type: Number, default: 0, min: 0 },
+    refundDueAt: { type: Date, default: null },
+    refundChoiceExpiresAt: { type: Date, default: null },
+    refundChoice: {
+      type: String,
+      enum: ['NONE', 'REFUND_TO_ORIGINAL', 'WALLET_CREDIT', 'TIP_PARTNER'],
+      default: 'NONE',
+    },
+    refundChoiceAt: { type: Date, default: null },
+    refundedOrCreditedPaise: { type: Number, default: 0, min: 0 },
+    disputedAt: { type: Date, default: null },
+    disputeReason: { type: String, default: null, trim: true },
   },
   { _id: false },
 );
@@ -124,8 +168,10 @@ const recoverySchema = new mongoose.Schema(
       maxlength: 500,
       default: null,
     },
+    foodReimbursementOnHold: { type: Boolean, default: false },
     occurredAt: { type: Date, default: null },
     rematchCount: { type: Number, default: 0, min: 0 },
+    rematchDecisionExpiresAt: { type: Date, default: null },
     excludedPartnerIds: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Partner' }],
       default: [],
@@ -236,6 +282,7 @@ orderSchema.index({ pickup: '2dsphere' });
 orderSchema.index({ drop: '2dsphere' });
 orderSchema.index({ status: 1, deliveryWindowStart: 1 });
 orderSchema.index({ status: 1, 'priceAdjustment.approvalExpiresAt': 1 });
+orderSchema.index({ status: 1, 'recovery.rematchDecisionExpiresAt': 1 });
 orderSchema.index({ status: 1, 'deliveryOtp.expiresAt': 1 });
 orderSchema.index({ 'recovery.excludedPartnerIds': 1 });
 

@@ -42,9 +42,13 @@
   right: 22px;
   bottom: 22px;
   z-index: 950;
-  width: 390px;
-  height: 550px;
-  max-height: calc(100vh - 44px);
+  width: clamp(280px, 32vw, 420px);
+  height: clamp(320px, 65vh, 560px);
+  min-width: 280px;
+  min-height: 300px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 80px);
+  resize: both;
   background: #fffaf4;
   border: 1px solid rgba(75, 32, 48, 0.14);
   border-radius: 18px;
@@ -359,14 +363,15 @@
 
 @media (max-width: 640px) {
   .chat-window {
-    right: 0;
-    bottom: 0;
-    left: 0;
-    top: 0;
-    width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
-    border-radius: 0;
+    right: 10px;
+    bottom: 10px;
+    width: min(360px, calc(100vw - 20px));
+    height: clamp(300px, 58dvh, 460px);
+    min-width: 260px;
+    min-height: 280px;
+    max-width: calc(100vw - 20px);
+    max-height: calc(100dvh - 76px);
+    border-radius: 16px;
   }
 
   .chat-launcher {

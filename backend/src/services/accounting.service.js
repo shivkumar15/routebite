@@ -9,6 +9,7 @@ import { Order } from '../models/order.model.js';
 import { PartnerEarning } from '../models/partner-earning.model.js';
 import { Payment } from '../models/payment.model.js';
 import { AppError } from '../utils/app-error.js';
+import { isFoodPurchaseCommitted } from '../utils/order-rules.js';
 
 function integerPaise(value) {
   const amount = Number(value ?? 0);
@@ -33,13 +34,16 @@ export function buildDemoLedgerProjection({ order, payment = null, earning = nul
   const reviewRequired = outcome === DEMO_LEDGER_OUTCOME.ADMIN_REVIEW_REQUIRED;
   const fullyReversed = matchingFailed || cancelled;
 
-  const testPaymentPaise = integerPaise(payment?.amountPaise);
+  const testPaymentPaise =
+    integerPaise(payment?.amountPaise) + integerPaise(payment?.walletAppliedPaise);
   const estimatedTotalPaise = integerPaise(order.pricing?.estimatedCustomerTotalPaise);
   const finalTotalPaise = integerPaise(
     order.pricing?.finalCustomerTotalPaise ?? estimatedTotalPaise,
   );
   const actualFoodCostPaise = integerPaise(
-    order.priceAdjustment?.actualFoodCostPaise ?? order.pricing?.estimatedFoodCostPaise,
+    order.priceAdjustment?.amountPaidPaise ??
+      order.priceAdjustment?.actualFoodCostPaise ??
+      order.pricing?.estimatedFoodCostPaise,
   );
 
   const partnerBaseEarningPaise = completed
@@ -48,13 +52,15 @@ export function buildDemoLedgerProjection({ order, payment = null, earning = nul
   const partnerIncentivePaise = completed
     ? integerPaise(earning?.incentivePaise)
     : 0;
+  const partnerTipPaise = completed ? integerPaise(earning?.tipPaise) : 0;
   const partnerTotalEarningPaise = completed
     ? integerPaise(
         earning?.totalEarningPaise ??
-          partnerBaseEarningPaise + partnerIncentivePaise,
+          partnerBaseEarningPaise + partnerIncentivePaise + partnerTipPaise,
       )
     : 0;
 
+  const purchaseCommitted = isFoodPurchaseCommitted(order);
   const currentDemoTotalPaise = fullyReversed ? 0 : finalTotalPaise;
   const customerAdjustmentPaise = fullyReversed
     ? -testPaymentPaise
@@ -62,18 +68,55 @@ export function buildDemoLedgerProjection({ order, payment = null, earning = nul
       ? finalTotalPaise - testPaymentPaise
       : 0;
 
-  const demoRefundPaise = fullyReversed
-    ? testPaymentPaise
-    : completed
-      ? Math.max(0, testPaymentPaise - finalTotalPaise)
-      : 0;
+  const demoRefundPaise =
+    fullyReversed && !purchaseCommitted
+      ? testPaymentPaise
+      : completed
+        ? Math.max(0, testPaymentPaise - finalTotalPaise)
+        : 0;
   const demoAdditionalChargePaise = completed
     ? Math.max(0, finalTotalPaise - testPaymentPaise)
     : 0;
 
+  const hasRealRefund = [
+    PAYMENT_STATUS.REFUND_PENDING,
+    PAYMENT_STATUS.REFUNDED,
+    PAYMENT_STATUS.REFUND_FAILED,
+  ].includes(payment?.status);
+
   let refundStatus = DEMO_REFUND_STATUS.NONE;
   let refundReason = null;
-  if (matchingFailed && testPaymentPaise > 0) {
+  let refundAmountPaise = demoRefundPaise;
+
+  const refundChoice = order.priceAdjustment?.refundChoice ?? 'NONE';
+  const refundedOrCreditedPaise = integerPaise(order.priceAdjustment?.refundedOrCreditedPaise);
+  const waivedDifferencePaise = integerPaise(order.priceAdjustment?.waivedDifferencePaise);
+
+  if (hasRealRefund) {
+    refundStatus = payment.status;
+    refundAmountPaise = integerPaise(
+      payment.refundedAmountPaise || payment.amountPaise,
+    );
+    if (payment.status === PAYMENT_STATUS.REFUNDED) {
+      refundReason = 'Refund processed via Razorpay.';
+    } else if (payment.status === PAYMENT_STATUS.REFUND_PENDING) {
+      refundReason = 'Refund has been initiated with Razorpay and is pending confirmation.';
+    } else {
+      refundReason = payment.refundFailureReason ?? 'Refund failed and requires admin review.';
+    }
+  } else if (refundChoice === 'WALLET_CREDIT' && refundedOrCreditedPaise > 0) {
+    refundStatus = 'WALLET_CREDITED';
+    refundAmountPaise = refundedOrCreditedPaise;
+    refundReason = 'Lower food price difference credited to customer RouteBite wallet.';
+  } else if (refundChoice === 'TIP_PARTNER' && refundedOrCreditedPaise > 0) {
+    refundStatus = 'TIPPED_TO_PARTNER';
+    refundAmountPaise = refundedOrCreditedPaise;
+    refundReason = 'Customer explicitly chose to tip the delivery partner with the price difference.';
+  } else if (waivedDifferencePaise > 0) {
+    refundStatus = 'WAIVED_ROUNDING_DIFFERENCE';
+    refundAmountPaise = 0;
+    refundReason = `Rs ${(waivedDifferencePaise / 100).toFixed(2)} rounding difference, not refunded.`;
+  } else if (matchingFailed && testPaymentPaise > 0) {
     refundStatus = DEMO_REFUND_STATUS.MATCHING_FAILURE_REPRESENTED;
     refundReason = 'No delivery partner completed matching, so the full test payment is represented as refundable.';
   } else if (cancelled && testPaymentPaise > 0) {
@@ -115,6 +158,7 @@ export function buildDemoLedgerProjection({ order, payment = null, earning = nul
     partner: {
       baseEarningPaise: partnerBaseEarningPaise,
       incentivePaise: partnerIncentivePaise,
+      tipPaise: partnerTipPaise,
       totalEarningPaise: partnerTotalEarningPaise,
     },
     platform: {
@@ -123,8 +167,14 @@ export function buildDemoLedgerProjection({ order, payment = null, earning = nul
     },
     refund: {
       status: refundStatus,
-      amountPaise: demoRefundPaise,
+      amountPaise: refundAmountPaise,
       reason: refundReason,
+      choice: refundChoice,
+      waivedDifferencePaise,
+      providerRefundId: payment?.providerRefundId ?? null,
+      refundRequestedAt: payment?.refundRequestedAt ?? null,
+      refundedAt: payment?.refundedAt ?? null,
+      failureReason: payment?.refundFailureReason ?? null,
     },
     settlement: {
       status: completed
@@ -154,14 +204,53 @@ export async function getCustomerDemoLedger({ customerId, orderId }) {
     });
   }
 
-  const [payment, earning] = await Promise.all([
-    Payment.findOne({
+  const [payments, earning] = await Promise.all([
+    Payment.find({
       orderId: order._id,
       customerId,
-      status: PAYMENT_STATUS.CONFIRMED,
-    }).sort({ confirmedAt: -1, createdAt: -1 }),
+      status: {
+        $in: [
+          PAYMENT_STATUS.CONFIRMED,
+          PAYMENT_STATUS.REFUND_PENDING,
+          PAYMENT_STATUS.REFUNDED,
+          PAYMENT_STATUS.REFUND_FAILED,
+        ],
+      },
+    }).sort({ createdAt: 1 }),
     PartnerEarning.findOne({ orderId: order._id }),
   ]);
+
+  let payment = null;
+  if (payments.length === 1) {
+    payment = payments[0];
+  } else if (payments.length > 1) {
+    const primary = payments[0];
+    const totalAmountPaise = payments.reduce((sum, p) => sum + integerPaise(p.amountPaise), 0);
+    const refundedItems = payments.filter((p) =>
+      [PAYMENT_STATUS.REFUNDED, PAYMENT_STATUS.REFUND_PENDING, PAYMENT_STATUS.REFUND_FAILED].includes(p.status),
+    );
+    const totalRefundedPaise = refundedItems.reduce(
+      (sum, p) => sum + integerPaise(p.refundedAmountPaise || p.amountPaise),
+      0,
+    );
+    const allRefunded = refundedItems.length === payments.length && payments.every((p) => p.status === PAYMENT_STATUS.REFUNDED);
+    const anyFailed = payments.some((p) => p.status === PAYMENT_STATUS.REFUND_FAILED);
+    const anyPending = payments.some((p) => p.status === PAYMENT_STATUS.REFUND_PENDING);
+
+    let aggregateStatus = primary.status;
+    if (anyFailed) aggregateStatus = PAYMENT_STATUS.REFUND_FAILED;
+    else if (anyPending) aggregateStatus = PAYMENT_STATUS.REFUND_PENDING;
+    else if (allRefunded || refundedItems.length > 0) aggregateStatus = PAYMENT_STATUS.REFUNDED;
+
+    const refundIds = payments.map((p) => p.providerRefundId).filter(Boolean);
+    payment = {
+      ...(primary.toObject ? primary.toObject() : primary),
+      amountPaise: totalAmountPaise,
+      refundedAmountPaise: totalRefundedPaise,
+      status: aggregateStatus,
+      providerRefundId: refundIds.join(', ') || null,
+    };
+  }
 
   return buildDemoLedgerProjection({ order, payment, earning });
 }

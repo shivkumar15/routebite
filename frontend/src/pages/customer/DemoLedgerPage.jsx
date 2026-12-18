@@ -101,10 +101,21 @@ export default function DemoLedgerPage() {
         {refundTerminal ? (
           <section className="ledger-refund-panel">
             <p className="eyebrow">{ledger.outcome === 'CANCELLED' ? 'Cancellation' : 'Matching failure'}</p>
-            <h2>Full refund</h2>
+            <h2>
+              {ledger.refund.status === 'REFUNDED'
+                ? 'Refund processed'
+                : ledger.refund.status === 'REFUND_PENDING'
+                  ? 'Refund pending'
+                  : ledger.refund.status === 'REFUND_FAILED'
+                    ? 'Refund failed'
+                    : 'Full refund'}
+            </h2>
             <strong>{formatMoney(ledger.refund.amountPaise)}</strong>
             <p>{ledger.refund.reason}</p>
-            <small>{humanize(ledger.refund.status)}</small>
+            <small>
+              {humanize(ledger.refund.status)}
+              {ledger.refund.providerRefundId ? ` · Ref: ${ledger.refund.providerRefundId}` : ''}
+            </small>
           </section>
         ) : null}
 
@@ -122,11 +133,23 @@ export default function DemoLedgerPage() {
             <div><span>Food reimbursement</span><strong>{formatMoney(ledger.food.reimbursementPaise)}</strong></div>
             <div><span>Partner base earning</span><strong>{formatMoney(ledger.partner.baseEarningPaise)}</strong></div>
             <div><span>Partner incentive</span><strong>{formatMoney(ledger.partner.incentivePaise)}</strong></div>
+            {ledger.partner.tipPaise > 0 ? (
+              <div><span>Partner tip</span><strong>{formatMoney(ledger.partner.tipPaise)}</strong></div>
+            ) : null}
             <div><span>Partner total earning</span><strong>{formatMoney(ledger.partner.totalEarningPaise)}</strong></div>
             <div><span>Platform fee</span><strong>{formatMoney(ledger.platform.feePaise)}</strong></div>
             <div><span>Platform subsidy</span><strong>{formatMoney(ledger.platform.subsidyPaise)}</strong></div>
           </div>
         </section>
+
+        {ledger.refund && ledger.refund.status !== 'NONE' && !refundTerminal && !reviewRequired ? (
+          <section className="ledger-refund-panel">
+            <p className="eyebrow">Price difference resolution</p>
+            <h2>{humanize(ledger.refund.status)}</h2>
+            <strong>{formatMoney(ledger.refund.amountPaise)}</strong>
+            <p>{ledger.refund.reason}</p>
+          </section>
+        ) : null}
 
         <div className="ledger-settlement-row">
           <span>Settlement representation</span>

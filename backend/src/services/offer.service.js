@@ -23,6 +23,8 @@ import {
   emitChatConversationReady,
   ensureConversationForAssignment,
 } from './chat.service.js';
+import { notify } from './notification.service.js';
+import { refundOrderPayment } from './refund.service.js';
 
 const DISPATCH_LEASE_MS = 5000;
 
@@ -211,6 +213,16 @@ async function failExhaustedOrder({ order, matchingAttemptId, reason, now }) {
     status: ORDER_STATUS.MATCHING_FAILED,
     reason,
   });
+
+  await notify({
+    userId: order.customerId.toString(),
+    type: 'MATCHING_FAILED',
+    orderId: order._id,
+    title: 'No rider available',
+    body: reason,
+  });
+
+  await refundOrderPayment(order._id, reason);
 
   return moved;
 }

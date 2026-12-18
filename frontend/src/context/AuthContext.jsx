@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import api from '../api/axios.js';
+import api, { setUnauthorizedHandler } from '../api/axios.js';
+import { socket } from '../socket/socket.js';
 
 const AuthContext = createContext(null);
 
@@ -20,6 +21,17 @@ export function AuthProvider({ children }) {
     setPartner(data.data.partner ?? EMPTY_PARTNER);
     return data.data;
   }
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setPartner(EMPTY_PARTNER);
+    });
+
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -67,13 +79,27 @@ export function AuthProvider({ children }) {
   }
 
   async function logout() {
-    await api.post('/auth/logout');
-    setUser(null);
-    setPartner(EMPTY_PARTNER);
+    try {
+      await api.post('/auth/logout');
+    } finally {
+      socket.disconnect();
+      setUser(null);
+      setPartner(EMPTY_PARTNER);
+    }
+  }
+
+  async function logoutAll() {
+    try {
+      await api.post('/auth/logout-all');
+    } finally {
+      socket.disconnect();
+      setUser(null);
+      setPartner(EMPTY_PARTNER);
+    }
   }
 
   const value = useMemo(
-    () => ({ user, partner, loading, register, login, logout, refreshSession }),
+    () => ({ user, partner, loading, register, login, logout, logoutAll, refreshSession }),
     [user, partner, loading],
   );
 

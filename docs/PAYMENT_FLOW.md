@@ -4,7 +4,7 @@
 >
 > This document defines the payment behavior required for the first working RouteBite prototype. It is intentionally designed to demonstrate a realistic end-to-end transaction without pretending that the prototype is a production marketplace payment system.
 >
-> Production settlement, real partner payouts, regulated KYC/payment compliance, advanced refunds, chargebacks, and reconciliation are explicitly deferred.
+> Production settlement, real partner payouts, regulated KYC/payment compliance, chargebacks, and reconciliation are explicitly deferred. Full Razorpay test-mode refunds (`REFUND_PENDING`, `REFUNDED`, `REFUND_FAILED`) are implemented for `CANCELLED` and `MATCHING_FAILED` orders via `refundOrderPayment` and Razorpay `refund.processed` / `refund.failed` webhooks. Approved price increases (`differencePaise > 0`) collect a `TOPUP` `Payment` via Razorpay before moving to `PARTNER_TO_PICKUP` and allowing pickup.
 
 ---
 
@@ -1237,3 +1237,49 @@ The prototype must prove three things:
 3. partner earnings and platform economics can be represented transparently after successful delivery.
 
 The implementation must keep the boundary between **real payment-provider test events** and **RouteBite's simulated marketplace settlement** explicit at all times.
+
+
+---
+
+## Lower Actual Food Price Refund & Wallet Rules
+
+When the delivery partner reports an actual food price **lower** than `estimatedFoodCostPaise` (`reportActualFoodPrice`):
+
+1. **Receipt requirement**: A receipt screenshot (`receiptAssetId`) is required whenever `actualFoodCostPaise !== estimatedFoodCostPaise`.
+2. **Deferred obligation**: No refund is issued at pickup time. The customer receives an immediate notice (`price:lower-reported` + in-app notification) stating the actual vs estimated price and that the difference will be returned after delivery.
+3. **Completion & threshold (`MIN_REFUNDABLE_DIFFERENCE_PAISE = 1000`, i.e. ₹10)**:
+   - On delivery OTP verification (`COMPLETED`), inside the same idempotent transaction as `PartnerEarning`, `owedPaise = amountPaidPaise - finalCustomerTotalPaise` is calculated (only food cost changes; delivery charge and platform fee stay fixed).
+   - If `0 < owedPaise < MIN_REFUNDABLE_DIFFERENCE_PAISE`, the amount is recorded in `priceAdjustment.waivedDifferencePaise` and shown as `"Rs X rounding difference, not refunded"`.
+   - If `owedPaise >= MIN_REFUNDABLE_DIFFERENCE_PAISE`, `priceAdjustment.refundDuePaise = owedPaise`, `refundDueAt = now`, and `refundChoiceExpiresAt = now + 48h` (`DIFFERENCE_REFUND_CHOICE_TIMEOUT_HOURS = 48`).
+4. **Customer choice (`POST /api/v1/orders/:orderId/difference-refund-choice`)**:
+   - `REFUND_TO_ORIGINAL`: Triggers a partial Razorpay refund (or wallet credit if paid 100% by wallet) with retry/backoff; on failure sets `REFUND_FAILED`, flags `ADMIN_REVIEW_REQUIRED`, and notifies `"We are still working on your Rs X refund"`.
+   - `WALLET_CREDIT`: Credits `WalletTransaction` once (idempotent unique index `{ orderId, reason }`), usable automatically via `useWalletBalance` at checkout.
+   - `TIP_PARTNER`: Behind feature flag `ENABLE_RIDER_TIP_REFUND_CHOICE` (default `false`); only applied when explicitly chosen by the customer.
+   - **48-hour default**: `expireDueDifferenceRefundChoices` (guarded by `JobLock`) automatically applies `REFUND_TO_ORIGINAL` if no choice is made within 48 hours.
+5. **Dispute window**: Within `DIFFERENCE_DISPUTE_WINDOW_HOURS = 24` of completion, `POST /api/v1/orders/:orderId/difference-dispute` flags the order as `ADMIN_REVIEW_REQUIRED`.
+6. **Stored-value compliance note**: RouteBite Wallet balances are stored value computed solely from `WalletTransaction` sums (no stored balance field). Before going live in production, legal/regulatory compliance for stored value / prepaid payment instruments (PPI) in the target jurisdiction must be verified.
+
+
+---
+
+## Quote vs. Payment Proof Before Shop Payment
+
+1. Partners submit a **price quote** (`POST /api/v1/partner/active-order/price-quote`) before paying the shop.
+2. Higher quotes require customer approval (and top-up payment confirmation) before the partner pays. Rejecting a higher quote incurs zero partner food cost (`partnerBaseEarningPaise = 0`, `food.reimbursementPaise = 0`).
+3. After approval (or when quote <= estimate), the partner pays the shop and uploads **payment proof** (`POST /api/v1/partner/active-order/payment-proof`) with `amountPaidPaise <= approvedQuotePaise`. Paying less than the quote is allowed and follows the post-delivery lower-price refund flow.
+4. Once payment proof is submitted, free customer cancellation is blocked (`409 CANCELLATION_AFTER_PURCHASE_REQUIRES_REVIEW`) and blocked post-purchase orders do not produce an automatic refund projection in `accounting.service.js`.
+
+
+---
+
+## Top-Up Collection Modes & `AWAITING_CUSTOMER_TOPUP`
+
+- **`TOPUP_TIMING` (`'AFTER_PROOF'` default, or `'AT_APPROVAL'`)**:
+  - **`AFTER_PROOF` (default)**: Partner quotes higher price (no screenshot) -> Customer approves (order locked; cancel blocked with `409 CANCELLATION_AFTER_APPROVAL`) -> Order returns to `PARTNER_TO_PICKUP` -> Partner pays shop and uploads payment proof -> Order enters `AWAITING_CUSTOMER_TOPUP` with a 15-minute window (`TOPUP_PAYMENT_WINDOW_MINUTES = 15`) -> Customer pays `differenceToPayPaise` -> Order returns to `PARTNER_TO_PICKUP` with `topupStatus = PAID` -> Partner confirms `PICKED_UP`.
+  - **`AT_APPROVAL`**: Customer pays the quoted difference immediately upon approving, before the partner pays the shop. If the partner's payment proof is lower than the quote, the difference is refunded immediately and idempotently.
+- **Top-up Window Expiry & `Report a problem`**:
+  - Halfway and 2-minute reminders are sent via `sendDueTopupReminders`.
+  - Expiry (`expireDueTopupWindows`) moves the order to `ADMIN_REVIEW_REQUIRED` (`TOPUP_NOT_PAID`, `recovery.foodReimbursementOnHold = true`), sets `user.orderingBlockedReason`, and does not cancel or refund the original payment.
+  - `POST /api/v1/orders/:orderId/report-problem` pauses the top-up timer and flags the order for admin review (`CONFIRM_AMOUNT` / `CORRECT_AMOUNT`).
+- **Mismatch Tracking**:
+  - Differences `approvedQuotePaise - amountPaidPaise >= 2000` paise (Rs 20) create a `PartnerPriceMismatch` record. `3` mismatches within `30` days flag the partner and block further price-increase requests until cleared by admin.

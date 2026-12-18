@@ -18,7 +18,12 @@ export default function ActiveDeliveryCard({ order: initialOrder, onOrderChange,
   const [order, setOrder] = useState(initialOrder);
   const [actualPrice, setActualPrice] = useState('');
   const [receiptFile, setReceiptFile] = useState(null);
+  const [amountPaidInput, setAmountPaidInput] = useState('');
+  const [paymentProofFile, setPaymentProofFile] = useState(null);
+  const [editingProof, setEditingProof] = useState(false);
   const [deliveryOtp, setDeliveryOtp] = useState('');
+  const [refusalCode, setRefusalCode] = useState('VENDOR_CLOSED');
+  const [refusalNote, setRefusalNote] = useState('');
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -44,8 +49,14 @@ export default function ActiveDeliveryCard({ order: initialOrder, onOrderChange,
         ? (order.priceAdjustment.actualFoodCostPaise / 100).toFixed(2)
         : '',
     );
+    const quoteOrActual =
+      order?.priceAdjustment?.quotePaise ?? order?.priceAdjustment?.actualFoodCostPaise;
+    setAmountPaidInput(
+      quoteOrActual != null ? (quoteOrActual / 100).toFixed(2) : '',
+    );
     setReceiptFile(null);
-  }, [order?.id, order?.priceAdjustment?.actualFoodCostPaise]);
+    setEditingProof(false);
+  }, [order?.id, order?.priceAdjustment?.actualFoodCostPaise, order?.priceAdjustment?.quotePaise]);
 
   useEffect(() => {
     if (!order) return undefined;
@@ -131,35 +142,67 @@ export default function ActiveDeliveryCard({ order: initialOrder, onOrderChange,
 
   async function reportPrice(event) {
     event.preventDefault();
-    const actualFoodCostPaise = rupeesToPaise(actualPrice);
-    if (actualFoodCostPaise == null) {
-      setError('Enter the actual food amount in rupees with up to two decimal places.');
+    const quotePaise = rupeesToPaise(actualPrice);
+    if (quotePaise == null) {
+      setError('Enter the quoted food amount in rupees with up to two decimal places.');
       return;
     }
     setBusy('price');
     setError('');
     setMessage('');
     try {
-      let receiptAssetId = null;
-      if (receiptFile) {
-        const formData = new FormData();
-        formData.append('purpose', 'ORDER_RECEIPT');
-        formData.append('file', receiptFile);
-        const uploadResponse = await api.post('/uploads', formData);
-        receiptAssetId = uploadResponse.data.data.asset.id;
-      }
-      const { data } = await api.post('/partner/active-order/actual-price', {
-        actualFoodCostPaise,
-        receiptAssetId,
+      const { data } = await api.post('/partner/active-order/price-increase-request', {
+        quotedFoodCostPaise: quotePaise,
       });
       applyOrder(data.data.order);
+      setAmountPaidInput((quotePaise / 100).toFixed(2));
       setMessage(
         data.data.order.status === 'PRICE_CONFIRMATION_REQUIRED'
-          ? 'Higher price sent to the customer for approval.'
-          : 'Actual food price recorded. You can confirm pickup after buying the food.',
+          ? 'Waiting for customer approval. Do not pay the shop yet.'
+          : 'No approval needed, you can pay now. Upload your payment screenshot after paying.',
       );
     } catch (requestError) {
-      setError(requestError.response?.data?.error?.message ?? 'Could not record the actual food price.');
+      setError(requestError.response?.data?.error?.message ?? 'Could not submit the price quote.');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function submitPaymentProofForm(event) {
+    event.preventDefault();
+    const amountPaidPaise = rupeesToPaise(amountPaidInput || String(((order.priceAdjustment?.quotePaise ?? order.priceAdjustment?.actualFoodCostPaise ?? 0) / 100).toFixed(2)));
+    if (amountPaidPaise == null) {
+      setError('Enter the exact amount paid in rupees.');
+      return;
+    }
+    if (!paymentProofFile) {
+      setError('Upload a screenshot of your payment to the shop.');
+      return;
+    }
+    setBusy('payment-proof');
+    setError('');
+    setMessage('');
+    try {
+      const formData = new FormData();
+      formData.append('purpose', 'PAYMENT_PROOF');
+      formData.append('file', paymentProofFile);
+      const uploadResponse = await api.post('/uploads', formData);
+      const paymentProofAssetId = uploadResponse.data.data.asset.id;
+
+      const { data } = await api.post('/partner/active-order/payment-proof', {
+        amountPaidPaise,
+        paymentProofAssetId,
+      });
+      applyOrder(data.data.order);
+      setEditingProof(false);
+      setPaymentProofFile(null);
+      setMessage(
+        data.data.order.status === 'AWAITING_CUSTOMER_TOPUP'
+          ? `Waiting for customer to pay ₹${((data.data.order.priceAdjustment?.differenceToPayPaise ?? 0) / 100).toFixed(2)}.`
+          : 'Payment proof uploaded. You can now confirm pickup.',
+      );
+    } catch (requestError) {
+      setError(requestError.response?.data?.error?.message ?? 'Could not upload payment proof.');
     } finally {
       setBusy('');
     }
@@ -202,7 +245,8 @@ export default function ActiveDeliveryCard({ order: initialOrder, onOrderChange,
     setError('');
     try {
       const { data } = await api.post('/partner/active-order/cannot-complete', {
-        reason: 'Partner reported inability to complete from the active delivery screen.',
+        reasonCode: refusalCode,
+        reason: refusalNote.trim() || undefined,
       });
       const releasedOrder = data.data.order;
       finishOrder(releasedOrder);
@@ -219,7 +263,8 @@ export default function ActiveDeliveryCard({ order: initialOrder, onOrderChange,
   }
 
   const adjustment = order.priceAdjustment ?? {};
-  const priceReported = adjustment.actualFoodCostPaise != null;
+  const quoteSubmitted = Boolean(adjustment.quotedAt || adjustment.reportedAt || adjustment.actualFoodCostPaise != null);
+  const paymentProofSubmitted = Boolean(adjustment.paymentProofSubmittedAt);
   const otpState = order.deliveryOtp ?? {};
 
   return (
@@ -251,21 +296,70 @@ export default function ActiveDeliveryCard({ order: initialOrder, onOrderChange,
         <div className="active-delivery-next-step"><strong>Ready to head to the food place?</strong><p>Start pickup only when you are beginning this accepted delivery. This is separate from your planned On My Way routes.</p><button className="primary-button" type="button" disabled={Boolean(busy)} onClick={() => runAction('/partner/active-order/start-pickup', 'Pickup journey started.')}>{busy ? 'Starting…' : 'Start pickup'}</button></div>
       ) : null}
 
-      {order.status === 'PARTNER_TO_PICKUP' && !priceReported ? (
+      {order.status === 'PARTNER_TO_PICKUP' && !quoteSubmitted ? (
         <form className="active-delivery-price-form" onSubmit={reportPrice}>
-          <div><strong>At the vendor: confirm the actual food amount</strong><p>RouteBite compares this with the customer estimate before you buy the food.</p></div>
-          <label>Actual food price (₹)<input inputMode="decimal" value={actualPrice} onChange={(event) => setActualPrice(event.target.value)} placeholder={(order.estimatedFoodCostPaise / 100).toFixed(2)} required /></label>
-          <label>Receipt / price proof (optional)<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setReceiptFile(event.target.files?.[0] ?? null)} /></label>
-          <button className="primary-button" type="submit" disabled={Boolean(busy)}>{busy === 'price' ? 'Saving price…' : 'Confirm actual price'}</button>
+          <div><strong>Step 1 · Check price at the shop</strong><p>Enter the quoted food price before paying. You will be paid back the amount on your payment screenshot.</p></div>
+          <label>Quoted food price (₹)<input inputMode="decimal" value={actualPrice} onChange={(event) => setActualPrice(event.target.value)} placeholder={(order.estimatedFoodCostPaise / 100).toFixed(2)} required /></label>
+          <button className="primary-button" type="submit" disabled={Boolean(busy)}>{busy === 'price' ? 'Sending quote…' : 'Send price to customer'}</button>
         </form>
       ) : null}
 
       {order.status === 'PRICE_CONFIRMATION_REQUIRED' ? (
-        <div className="active-delivery-waiting"><strong>Waiting for customer approval</strong><p>Actual food price is {formatMoney(adjustment.actualFoodCostPaise)} — {formatMoney(adjustment.differencePaise)} above the estimate. Do not buy the food until the customer approves.</p><small>Approval expires {new Date(adjustment.approvalExpiresAt).toLocaleString()}.</small></div>
+        <div className="active-delivery-waiting">
+          <strong>Waiting for customer approval. Do not pay the shop yet.</strong>
+          <p>Quoted price is {formatMoney(adjustment.quotePaise ?? adjustment.actualFoodCostPaise)} — {formatMoney(adjustment.differencePaise)} above the estimate.</p>
+          <small>Approval expires {new Date(adjustment.approvalExpiresAt).toLocaleString()}.</small>
+          <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button className="secondary-button" type="button" disabled title="Wait for customer approval first">Pay the shop & upload screenshot</button>
+            <button className="secondary-button" type="button" disabled title="Wait for customer approval first">Confirm pickup</button>
+          </div>
+        </div>
       ) : null}
 
-      {order.status === 'PARTNER_TO_PICKUP' && priceReported ? (
-        <div className="active-delivery-next-step"><strong>{adjustment.status === 'AUTO_DECREASED' ? 'Lower price recorded automatically' : adjustment.status === 'APPROVED' ? 'Customer approved the higher price' : 'Price confirmed'}</strong><p>Actual food price: {formatMoney(adjustment.actualFoodCostPaise)}. Buy the food, then confirm only after it is physically with you.</p><button className="primary-button" type="button" disabled={Boolean(busy)} onClick={() => runAction('/partner/active-order/confirm-pickup', 'Food pickup confirmed.')}>{busy ? 'Confirming…' : 'Confirm food picked up'}</button></div>
+      {order.status === 'PARTNER_TO_PICKUP' && quoteSubmitted && (!paymentProofSubmitted || editingProof) ? (
+        <form className="active-delivery-price-form" onSubmit={submitPaymentProofForm}>
+          <div>
+            <strong>{adjustment.status === 'APPROVED' ? 'Approved — pay the shop, then upload your payment screenshot' : editingProof ? 'Re-upload payment screenshot' : 'Pay the shop, then upload your payment screenshot'}</strong>
+            <p>Approved quote: {formatMoney(adjustment.quotePaise ?? adjustment.actualFoodCostPaise)}. You will be paid back the amount on your payment screenshot.</p>
+          </div>
+          <label>Amount paid to shop (₹)<input inputMode="decimal" value={amountPaidInput} onChange={(event) => setAmountPaidInput(event.target.value)} required /></label>
+          <label>Payment proof screenshot<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setPaymentProofFile(event.target.files?.[0] ?? null)} required /></label>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button className="primary-button" type="submit" disabled={Boolean(busy)}>{busy === 'payment-proof' ? 'Uploading proof…' : 'Upload payment screenshot'}</button>
+            {editingProof ? (
+              <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => setEditingProof(false)}>Cancel</button>
+            ) : (
+              <button className="secondary-button" type="button" disabled title="Upload payment proof first">Confirm pickup</button>
+            )}
+          </div>
+        </form>
+      ) : null}
+
+      {order.status === 'AWAITING_CUSTOMER_TOPUP' ? (
+        <div className="active-delivery-waiting">
+          <strong>Waiting for customer to pay {formatMoney(adjustment.differenceToPayPaise ?? adjustment.differencePaise)}</strong>
+          <p>Top-up status: <strong>{adjustment.topupStatus || 'PENDING'}</strong>. Do not leave with the food until payment is confirmed.</p>
+          {adjustment.topupDueAt ? <small>Payment window ends {new Date(adjustment.topupDueAt).toLocaleTimeString()}.</small> : null}
+          <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button className="secondary-button" type="button" disabled title="Waiting for customer to pay extra amount">Confirm pickup</button>
+            <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => setEditingProof(true)}>Re-upload payment screenshot</button>
+          </div>
+        </div>
+      ) : null}
+
+      {order.status === 'PARTNER_TO_PICKUP' && quoteSubmitted && paymentProofSubmitted && !editingProof ? (
+        <div className="active-delivery-next-step">
+          <strong style={{ color: '#15803d' }}>
+            {adjustment.topupStatus === 'PAID'
+              ? 'Customer has paid. You can pick up the food and start delivery.'
+              : `Payment proof recorded (${formatMoney(adjustment.amountPaidPaise ?? adjustment.actualFoodCostPaise)})`}
+          </strong>
+          <p>Confirm pickup only after the food is physically with you.</p>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button className="primary-button" type="button" disabled={Boolean(busy)} onClick={() => runAction('/partner/active-order/confirm-pickup', 'Food pickup confirmed.')}>{busy ? 'Confirming…' : 'Confirm pickup'}</button>
+            <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={() => setEditingProof(true)}>Re-upload payment screenshot</button>
+          </div>
+        </div>
       ) : null}
 
       {order.status === 'PICKED_UP' ? (
@@ -287,7 +381,28 @@ export default function ActiveDeliveryCard({ order: initialOrder, onOrderChange,
 
       <div className="active-delivery-waiting">
         <strong>Can’t complete this delivery?</strong>
-        <p>Before food pickup, RouteBite releases you and attempts another match. After pickup, the order is sent to operations review because food and money exposure already exists.</p>
+        <p>Before food pickup, RouteBite releases you and asks the customer whether to find another rider. After pickup, the order is sent to operations review.</p>
+        <label>
+          Reason
+          <select value={refusalCode} onChange={(event) => setRefusalCode(event.target.value)} disabled={Boolean(busy)}>
+            <option value="VENDOR_CLOSED">Vendor is closed</option>
+            <option value="TOO_FAR">Pickup is too far</option>
+            <option value="VEHICLE_ISSUE">Vehicle issue</option>
+            <option value="PRICE_TOO_HIGH">Price is too high</option>
+            <option value="PERSONAL">Personal emergency</option>
+            <option value="OTHER">Other</option>
+          </select>
+        </label>
+        <label>
+          Optional note (internal only)
+          <input
+            value={refusalNote}
+            onChange={(event) => setRefusalNote(event.target.value)}
+            placeholder="Optional details for operations"
+            maxLength={300}
+            disabled={Boolean(busy)}
+          />
+        </label>
         <button className="secondary-button" type="button" disabled={Boolean(busy)} onClick={cannotComplete}>
           {busy === 'recovery' ? 'Starting recovery…' : 'I can’t complete this delivery'}
         </button>

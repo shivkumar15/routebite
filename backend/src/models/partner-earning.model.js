@@ -27,6 +27,12 @@ const partnerEarningSchema = new mongoose.Schema(
       min: 0,
       validate: Number.isSafeInteger,
     },
+    tipPaise: {
+      type: Number,
+      default: 0,
+      min: 0,
+      validate: Number.isSafeInteger,
+    },
     totalEarningPaise: {
       type: Number,
       required: true,
