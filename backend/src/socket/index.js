@@ -54,15 +54,18 @@ export async function resolveSocketAuth(socket) {
 }
 
 export function createSocketServer(httpServer) {
-  const allowedOrigins = env.clientOrigin
-    .split(',')
-    .map((origin) => origin.trim())
+  const allowedOrigins = [
+    ...env.clientOrigin.split(','),
+    process.env.RENDER_EXTERNAL_URL ?? '',
+  ]
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
   const io = new Server(httpServer, {
     cors: {
       origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
+        const normalized = origin?.replace(/\/+$/, '');
+        if (!normalized || allowedOrigins.includes(normalized)) {
           return callback(null, true);
         }
         return callback(new Error(`Origin ${origin} is not allowed by CORS`));

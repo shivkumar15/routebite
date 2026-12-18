@@ -23,8 +23,10 @@ const frontendDistDir = path.resolve(__dirname, '../../frontend/dist');
 const frontendIndexPath = path.join(frontendDistDir, 'index.html');
 
 const app = express();
-const allowedOrigins = env.clientOrigin
-  .split(',')
+const allowedOrigins = [
+  ...env.clientOrigin.split(','),
+  process.env.RENDER_EXTERNAL_URL ?? '',
+]
   .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 const serveFrontendDist =
@@ -38,16 +40,28 @@ if (serveFrontendDist) {
   app.use(express.static(frontendDistDir));
 }
 
+function isSameOriginRequest(req, normalizedOrigin) {
+  const host = req.get('host');
+  if (!host || !normalizedOrigin) return false;
+  try {
+    return new URL(normalizedOrigin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 app.use(
-  cors({
-    origin(origin, callback) {
-      const normalizedOrigin = origin?.replace(/\/+$/, '');
-      if (!normalizedOrigin || allowedOrigins.includes(normalizedOrigin)) {
-        return callback(null, true);
-      }
-      return callback(new Error(`Origin ${origin} is not allowed by CORS`));
-    },
-    credentials: true,
+  cors((req, callback) => {
+    const rawOrigin = req.header('Origin');
+    const normalizedOrigin = rawOrigin?.replace(/\/+$/, '');
+    if (
+      !normalizedOrigin ||
+      allowedOrigins.includes(normalizedOrigin) ||
+      isSameOriginRequest(req, normalizedOrigin)
+    ) {
+      return callback(null, { origin: true, credentials: true });
+    }
+    return callback(new Error(`Origin ${rawOrigin} is not allowed by CORS`));
   }),
 );
 
