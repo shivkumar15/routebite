@@ -11,6 +11,7 @@ const ACTIVE_CHAT_STATUSES = new Set([
   'ASSIGNED',
   'PARTNER_TO_PICKUP',
   'PRICE_CONFIRMATION_REQUIRED',
+  'AWAITING_CUSTOMER_TOPUP',
   'PICKED_UP',
   'OUT_FOR_DELIVERY',
   'DELIVERY_OTP_REQUIRED',
@@ -272,9 +273,23 @@ export function useChat({ orderId, orderStatus, autoOpenOnReady = false }) {
     socket.on('chat:presence', onPresence);
     socket.on('chat:conversation:closed', onConversationClosed);
     socket.on('disconnect', onDisconnect);
+    socket.on('connect', onReconnect);
     socket.on('system:connected', onReconnect);
 
+    const pollInterval = isVisibleOrder
+      ? window.setInterval(() => {
+          if (
+            typeof document !== 'undefined' &&
+            document.visibilityState === 'visible' &&
+            (isOpenRef.current || !socket.connected)
+          ) {
+            loadChat({ silent: true });
+          }
+        }, 4000)
+      : null;
+
     return () => {
+      if (pollInterval) window.clearInterval(pollInterval);
       socket.emit('chat:leave', { orderId });
       socket.off('chat:conversation:ready', onConversationReady);
       socket.off('chat:message:new', onNewMessage);
@@ -283,6 +298,7 @@ export function useChat({ orderId, orderStatus, autoOpenOnReady = false }) {
       socket.off('chat:presence', onPresence);
       socket.off('chat:conversation:closed', onConversationClosed);
       socket.off('disconnect', onDisconnect);
+      socket.off('connect', onReconnect);
       socket.off('system:connected', onReconnect);
     };
   }, [orderId, isVisibleOrder, loadChat, syncReadState]);

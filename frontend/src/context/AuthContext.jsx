@@ -24,6 +24,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      socket.disconnect();
       setUser(null);
       setPartner(EMPTY_PARTNER);
     });
@@ -42,6 +43,9 @@ export function AuthProvider({ children }) {
         if (active) {
           setUser(data.data.user);
           setPartner(data.data.partner ?? EMPTY_PARTNER);
+          if (!socket.connected) {
+            socket.connect();
+          }
         }
       } catch (error) {
         if (active) {
@@ -67,6 +71,8 @@ export function AuthProvider({ children }) {
     const { data } = await api.post('/auth/register', payload);
     setUser(data.data.user);
     setPartner(EMPTY_PARTNER);
+    socket.disconnect();
+    socket.connect();
     return data.data.user;
   }
 
@@ -75,6 +81,8 @@ export function AuthProvider({ children }) {
     setUser(data.data.user);
     setPartner(EMPTY_PARTNER);
     await refreshSession();
+    socket.disconnect();
+    socket.connect();
     return data.data.user;
   }
 

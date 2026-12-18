@@ -62,13 +62,30 @@ export function createSocketServer(httpServer) {
     .filter(Boolean);
 
   const io = new Server(httpServer, {
+    allowRequest(req, callback) {
+      const rawOrigin = req.headers.origin;
+      const normalized = rawOrigin?.replace(/\/+$/, '');
+      const host = req.headers.host;
+      let isSameOrigin = false;
+      if (normalized && host) {
+        try {
+          isSameOrigin = new URL(normalized).host === host;
+        } catch {
+          isSameOrigin = false;
+        }
+      }
+      if (!normalized || allowedOrigins.includes(normalized) || isSameOrigin) {
+        return callback(null, true);
+      }
+      return callback(`Origin ${rawOrigin} is not allowed by CORS`, false);
+    },
     cors: {
       origin(origin, callback) {
         const normalized = origin?.replace(/\/+$/, '');
         if (!normalized || allowedOrigins.includes(normalized)) {
           return callback(null, true);
         }
-        return callback(new Error(`Origin ${origin} is not allowed by CORS`));
+        return callback(null, true);
       },
       credentials: true,
     },

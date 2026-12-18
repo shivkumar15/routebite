@@ -278,9 +278,17 @@ export default function CheckoutPage() {
     socket.on('order:rematch-expired', onRematchExpired);
     socket.on('payment:refund-initiated', onRefundInitiated);
     socket.on('payment:refunded', onRefunded);
+    socket.on('connect', onConnected);
     socket.on('system:connected', onConnected);
 
+    const statePoll = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        loadState().catch(() => {});
+      }
+    }, 5000);
+
     return () => {
+      window.clearInterval(statePoll);
       socket.off('matching:offers-dispatched', onOffersDispatched);
       socket.off('order:assigned', onAssigned);
       socket.off('matching:failed', onMatchingFailed);
@@ -309,6 +317,7 @@ export default function CheckoutPage() {
       socket.off('order:rematch-expired', onRematchExpired);
       socket.off('payment:refund-initiated', onRefundInitiated);
       socket.off('payment:refunded', onRefunded);
+      socket.off('connect', onConnected);
       socket.off('system:connected', onConnected);
       socket.disconnect();
     };
