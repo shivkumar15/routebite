@@ -280,12 +280,11 @@ export function useChat({ orderId, orderStatus, autoOpenOnReady = false }) {
       ? window.setInterval(() => {
           if (
             typeof document !== 'undefined' &&
-            document.visibilityState === 'visible' &&
-            (isOpenRef.current || !socket.connected)
+            document.visibilityState === 'visible'
           ) {
             loadChat({ silent: true });
           }
-        }, 4000)
+        }, 2500)
       : null;
 
     return () => {

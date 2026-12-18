@@ -285,7 +285,7 @@ export default function CheckoutPage() {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         loadState().catch(() => {});
       }
-    }, 5000);
+    }, 2500);
 
     return () => {
       window.clearInterval(statePoll);
@@ -319,7 +319,6 @@ export default function CheckoutPage() {
       socket.off('payment:refunded', onRefunded);
       socket.off('connect', onConnected);
       socket.off('system:connected', onConnected);
-      socket.disconnect();
     };
   }, [loadState, orderId]);
 

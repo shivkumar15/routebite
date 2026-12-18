@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/axios.js';
+import { socket } from '../../socket/socket.js';
 
 function formatMoney(paise) {
   return `₹${(Number(paise) / 100).toFixed(2)}`;
@@ -29,21 +30,59 @@ export default function OrdersPage() {
   const [busyOrderId, setBusyOrderId] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    api.get('/orders')
-      .then(({ data }) => {
-        if (active) setOrders(data.data.orders);
-      })
-      .catch((requestError) => {
-        if (active) setError(requestError.response?.data?.error?.message ?? 'Could not load your food requests.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => { active = false; };
+  const loadOrders = useCallback(async ({ quiet = false } = {}) => {
+    try {
+      const { data } = await api.get('/orders');
+      setOrders(data.data.orders);
+      if (!quiet) setError('');
+    } catch (requestError) {
+      if (!quiet) {
+        setError(requestError.response?.data?.error?.message ?? 'Could not load your food requests.');
+      }
+    } finally {
+      if (!quiet) setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadOrders();
+    socket.connect();
+
+    const refresh = () => {
+      loadOrders({ quiet: true });
+    };
+
+    const events = [
+      'order:assigned',
+      'order:pickup-started',
+      'price:increase-requested',
+      'price:resolved',
+      'payment-proof:uploaded',
+      'topup:paid',
+      'order:picked-up',
+      'order:delivery-started',
+      'order:delivery-otp-required',
+      'order:completed',
+      'order:cancelled',
+      'order:rematching',
+      'order:partner-refused',
+      'order:admin-review-required',
+      'connect',
+      'system:connected',
+    ];
+    for (const ev of events) socket.on(ev, refresh);
+
+    const poll = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        loadOrders({ quiet: true });
+      }
+    }, 4000);
+
+    return () => {
+      window.clearInterval(poll);
+      for (const ev of events) socket.off(ev, refresh);
+    };
+  }, [loadOrders]);
 
   async function cancelOrder(order) {
     const confirmed = window.confirm(

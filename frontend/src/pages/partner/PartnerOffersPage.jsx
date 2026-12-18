@@ -74,17 +74,26 @@ export default function PartnerOffersPage() {
     // The server may resume/create durable offers during a restart before this
     // browser reconnects. REST is authoritative, so always resync after the
     // authenticated socket connection is re-established.
+    socket.on('connect', handleReconnect);
     socket.on('system:connected', handleReconnect);
     window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('online', handleReconnect);
     document.addEventListener('visibilitychange', handleVisibility);
 
+    const offerPoll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadOffers({ quiet: true });
+      }
+    }, 3000);
+
     return () => {
       window.clearInterval(clock);
+      window.clearInterval(offerPoll);
       socket.off('offer:new', handleOfferNew);
       socket.off('offer:expired', handleOfferChange);
       socket.off('offer:cancelled', handleOfferChange);
       socket.off('offer:accepted', handleOfferChange);
+      socket.off('connect', handleReconnect);
       socket.off('system:connected', handleReconnect);
       window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('online', handleReconnect);

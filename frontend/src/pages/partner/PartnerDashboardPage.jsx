@@ -133,22 +133,37 @@ export default function PartnerDashboardPage() {
     };
 
     socket.connect();
+    socket.on('order:assigned', refresh);
     socket.on('price:approved', refresh);
     socket.on('price:rejected', refresh);
+    socket.on('price:resolved', refresh);
     socket.on('price:timed-out', refresh);
     socket.on('topup:paid', refresh);
     socket.on('topup:expired', refresh);
     socket.on('order:cancelled', refresh);
     socket.on('order:released', refresh);
+    socket.on('connect', refresh);
+    socket.on('system:connected', refresh);
+
+    const poll = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        loadDashboard();
+      }
+    }, 2500);
 
     return () => {
+      window.clearInterval(poll);
+      socket.off('order:assigned', refresh);
       socket.off('price:approved', refresh);
       socket.off('price:rejected', refresh);
+      socket.off('price:resolved', refresh);
       socket.off('price:timed-out', refresh);
       socket.off('topup:paid', refresh);
       socket.off('topup:expired', refresh);
       socket.off('order:cancelled', refresh);
       socket.off('order:released', refresh);
+      socket.off('connect', refresh);
+      socket.off('system:connected', refresh);
     };
   }, []);
 
