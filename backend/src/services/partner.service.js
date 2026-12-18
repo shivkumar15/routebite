@@ -322,6 +322,10 @@ export async function clearPartnerLocationFlag({ partnerId }) {
         locationFlagged: false,
         locationFlagReason: null,
         locationFlaggedAt: null,
+        locationUpdatedAt: null,
+      },
+      $unset: {
+        currentLocation: 1,
       },
     },
     { returnDocument: 'after' },
