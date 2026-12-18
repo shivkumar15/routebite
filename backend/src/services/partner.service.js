@@ -8,6 +8,7 @@ import { Partner } from '../models/partner.model.js';
 import { UploadAsset } from '../models/upload-asset.model.js';
 import { User } from '../models/user.model.js';
 import { AppError } from '../utils/app-error.js';
+import { toSafeBankDetails } from './partner-bank.service.js';
 import { createAuthenticatedAssetUrl } from './upload.service.js';
 
 function toSafePartner(partner) {
@@ -202,6 +203,7 @@ export async function listPendingPartners() {
         profilePhotoUrl: profilePhoto ? createAuthenticatedAssetUrl(profilePhoto) : null,
         collegeIdUrl: collegeId ? createAuthenticatedAssetUrl(collegeId) : null,
       },
+      bankDetails: toSafeBankDetails(partner.bankDetails),
     };
   });
 }
@@ -308,6 +310,7 @@ export async function listPartnerOperationsStats() {
     locationFlagged: Boolean(partner.locationFlagged),
     locationFlagReason: partner.locationFlagReason ?? null,
     refusalCooldownUntil: partner.refusalCooldownUntil ?? null,
+    bankDetails: toSafeBankDetails(partner.bankDetails),
   }));
 }
 

@@ -1283,3 +1283,16 @@ When the delivery partner reports an actual food price **lower** than `estimated
   - `POST /api/v1/orders/:orderId/report-problem` pauses the top-up timer and flags the order for admin review (`CONFIRM_AMOUNT` / `CORRECT_AMOUNT`).
 - **Mismatch Tracking**:
   - Differences `approvedQuotePaise - amountPaidPaise >= 2000` paise (Rs 20) create a `PartnerPriceMismatch` record. `3` mismatches within `30` days flag the partner and block further price-increase requests until cleared by admin.
+
+
+---
+
+## Partner Payout Ledger (`PartnerPayout`)
+
+- **Creation**: Created inside the same idempotent transaction as `PartnerEarning` when an order reaches `COMPLETED` (`orderId` unique index prevents duplicates).
+- **Itemized lines (integer paise)**:
+  - `foodReimbursementPaise`: exact amount paid to shop from payment proof (`priceAdjustment.amountPaidPaise ?? actualFoodCostPaise`), never the quote ceiling.
+  - `deliveryEarningPaise`, `incentivePaise`, `tipPaise`, signed `adjustmentPaise` (with `adjustmentReason`), and `totalPaise` (enforced equal to the sum of all lines).
+- **ON_HOLD & Admin Controls**: Orders that stop after the partner paid the shop (`ADMIN_REVIEW_REQUIRED`, top-up expiry, or partner post-proof failure) create an `ON_HOLD` payout for `foodReimbursementPaise`. Admin can `POST /api/v1/admin/payouts/:orderId/release`, `POST /api/v1/admin/payouts/:orderId/adjust`, or `POST /api/v1/admin/payouts/:orderId/retry` with a required reason and audit entry.
+- **Execution**: `processPendingPayouts` runs under `JobLock` per `PAYOUT_SCHEDULE`, requires `Partner.bankDetails.verificationStatus === 'VERIFIED'`, retries failures with backoff, and handles `payout.processed` / `payout.failed` webhooks idempotently.
+- **Partner transparency & compliance**: See [PARTNER_PAYOUTS.md](./PARTNER_PAYOUTS.md) for `GET /api/v1/partner/payouts`, `/summary`, `/statement.csv`, payout disputes, and the pre-production compliance checklist (KYC, TDS/invoicing, RBI payout rules, RazorpayX).

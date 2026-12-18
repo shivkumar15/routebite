@@ -8,6 +8,7 @@ import {
 } from '../constants/delivery.constants.js';
 import { ORDER_STATUS } from '../constants/order.constants.js';
 import { PARTNER_AVAILABILITY_STATUS } from '../constants/partner.constants.js';
+import { PAYOUT_STATUS } from '../constants/payout.constants.js';
 import { Order } from '../models/order.model.js';
 import { PartnerEarning } from '../models/partner-earning.model.js';
 import { Partner } from '../models/partner.model.js';
@@ -23,6 +24,7 @@ import {
   getTotalConfirmedPaidPaise,
 } from './difference-refund.service.js';
 import { notify } from './notification.service.js';
+import { createOrHoldOrderPayout } from './payout.service.js';
 
 function emitToUser(userId, eventName, payload) {
   if (!userId) return;
@@ -291,6 +293,18 @@ export async function verifyDeliveryOtpAndComplete({ partnerId, otp }, now = new
         },
         { upsert: true, session, runValidators: true },
       );
+
+      await createOrHoldOrderPayout({
+        order,
+        partnerId: partner._id,
+        status: PAYOUT_STATUS.PENDING,
+        deliveryEarningPaise: baseEarningPaise,
+        incentivePaise: 0,
+        tipPaise: 0,
+        reason: 'Delivery completed',
+        session,
+        now,
+      });
 
       const partnerResult = await Partner.updateOne(
         { _id: partner._id, activeOrderId: order._id },

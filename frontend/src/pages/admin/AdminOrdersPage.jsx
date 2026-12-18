@@ -69,6 +69,7 @@ export default function AdminOrdersPage() {
           </p>
         </div>
         <div className="admin-ops-nav">
+          <Link className="secondary-link" to="/admin/payouts">Partner payouts</Link>
           <Link className="secondary-link" to="/admin/partners">Partner reviews</Link>
           <Link className="secondary-link" to="/account">Account</Link>
         </div>

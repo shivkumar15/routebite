@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom';
 import NotificationBell from './components/common/NotificationBell.jsx';
 import AdminOrderDetailPage from './pages/admin/AdminOrderDetailPage.jsx';
 import AdminOrdersPage from './pages/admin/AdminOrdersPage.jsx';
+import AdminPayoutsPage from './pages/admin/AdminPayoutsPage.jsx';
 import PartnerReviewPage from './pages/admin/PartnerReviewPage.jsx';
 import LoginPage from './pages/auth/LoginPage.jsx';
 import RegisterPage from './pages/auth/RegisterPage.jsx';
@@ -148,6 +149,14 @@ export default function App() {
         element={
           <AdminRoute>
             <PartnerReviewPage />
+          </AdminRoute>
+        }
+      />
+      <Route
+        path="/admin/payouts"
+        element={
+          <AdminRoute>
+            <AdminPayoutsPage />
           </AdminRoute>
         }
       />

@@ -378,3 +378,69 @@ export async function handleRazorpayWebhook({ rawBody, signature, eventId }) {
   await finishEvent(eventId, WEBHOOK_PROCESSING_STATUS.IGNORED);
   return { duplicate: false, processed: false, ignored: true };
 }
+
+
+export async function handlePayoutWebhook({
+  providerPayoutId,
+  event,
+  utr = null,
+  failureReason = null,
+  now = new Date(),
+}) {
+  if (!providerPayoutId) return { ignored: true };
+  const { PartnerPayout } = await import('../models/partner-payout.model.js');
+  const { PAYOUT_STATUS } = await import('../constants/payout.constants.js');
+
+  const payout = await PartnerPayout.findOne({ providerPayoutId });
+  if (!payout) return { ignored: true };
+
+  if (event === 'payout.processed') {
+    if (payout.status === PAYOUT_STATUS.PAID) return { alreadyProcessed: true, payout };
+    const updated = await PartnerPayout.findOneAndUpdate(
+      { _id: payout._id, status: { $in: [PAYOUT_STATUS.PROCESSING, PAYOUT_STATUS.PENDING] } },
+      {
+        $set: {
+          status: PAYOUT_STATUS.PAID,
+          utr: utr ?? payout.utr,
+          paidAt: now,
+          failureReason: null,
+        },
+        $push: {
+          auditLog: {
+            action: 'WEBHOOK_PAYOUT_PROCESSED',
+            actor: 'WEBHOOK',
+            reason: utr ? `UTR ${utr}` : null,
+            at: now,
+          },
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    return { processed: true, payout: updated ?? payout };
+  }
+
+  if (event === 'payout.failed') {
+    if (payout.status === PAYOUT_STATUS.FAILED) return { alreadyProcessed: true, payout };
+    const updated = await PartnerPayout.findOneAndUpdate(
+      { _id: payout._id, status: { $in: [PAYOUT_STATUS.PROCESSING, PAYOUT_STATUS.PENDING] } },
+      {
+        $set: {
+          status: PAYOUT_STATUS.FAILED,
+          failureReason: String(failureReason || 'Payout failed at provider.').slice(0, 500),
+        },
+        $push: {
+          auditLog: {
+            action: 'WEBHOOK_PAYOUT_FAILED',
+            actor: 'WEBHOOK',
+            reason: failureReason ?? null,
+            at: now,
+          },
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    return { failed: true, payout: updated ?? payout };
+  }
+
+  return { ignored: true };
+}

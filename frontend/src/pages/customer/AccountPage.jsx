@@ -214,7 +214,10 @@ export default function AccountPage() {
                 {isApprovedPartner ? (
                   <div className="partner-account-action">
                     <p className="form-intro">You’re approved. Choose whether you’re available nearby or already heading somewhere.</p>
-                    <Link className="primary-link" to="/partner">Open partner workspace</Link>
+                    <div className="account-action-row">
+                      <Link className="primary-link" to="/partner">Open partner workspace</Link>
+                      <Link className="secondary-link" to="/partner/earnings">Earnings &amp; bank details</Link>
+                    </div>
                   </div>
                 ) : null}
               </>

@@ -1,4 +1,8 @@
 import {
+  adminAdjustPayout,
+  adminListPayouts,
+  adminReleasePayout,
+  adminRetryPayout,
   getAdminOrderDetail,
   listAdminOrders,
   resolveAdminAfterPickupOrder,
@@ -51,6 +55,60 @@ export async function resolveTopupOrder(req, res, next) {
       reason: req.body.reason ?? '',
     });
     res.status(200).json({ success: true, data: detail });
+  } catch (error) {
+    next(error);
+  }
+}
+
+
+export async function releasePayout(req, res, next) {
+  try {
+    const payout = await adminReleasePayout({
+      orderId: req.params.orderId,
+      adminUserId: req.auth.userId,
+      reason: req.body.reason ?? '',
+    });
+    res.status(200).json({ success: true, data: { payout } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function adjustPayout(req, res, next) {
+  try {
+    const payout = await adminAdjustPayout({
+      orderId: req.params.orderId,
+      adminUserId: req.auth.userId,
+      adjustmentPaise: req.body.adjustmentPaise,
+      reason: req.body.reason ?? '',
+    });
+    res.status(200).json({ success: true, data: { payout } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function listPayouts(req, res, next) {
+  try {
+    const data = await adminListPayouts({
+      status: req.query.status,
+      page: req.query.page,
+      limit: req.query.limit,
+    });
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function retryPayout(req, res, next) {
+  try {
+    const payout = await adminRetryPayout({
+      orderId: req.params.orderId,
+      adminUserId: req.auth.userId,
+      reason: req.body.reason ?? '',
+    });
+    res.status(200).json({ success: true, data: { payout } });
   } catch (error) {
     next(error);
   }

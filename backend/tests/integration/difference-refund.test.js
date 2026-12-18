@@ -14,6 +14,7 @@ const { Notification } = await import('../../src/models/notification.model.js');
 const { Order } = await import('../../src/models/order.model.js');
 const { Partner } = await import('../../src/models/partner.model.js');
 const { PartnerEarning } = await import('../../src/models/partner-earning.model.js');
+const { PartnerPayout } = await import('../../src/models/partner-payout.model.js');
 const { Payment } = await import('../../src/models/payment.model.js');
 const { User } = await import('../../src/models/user.model.js');
 const { WalletTransaction } = await import('../../src/models/wallet-transaction.model.js');
@@ -47,6 +48,7 @@ describe('Lower food price refund & customer choice', () => {
     paymentUpdateOne: Payment.updateOne,
     partnerFindById: Partner.findById,
     earningUpdateOne: PartnerEarning.updateOne,
+    payoutUpdateOne: PartnerPayout.updateOne,
     walletFindOne: WalletTransaction.findOne,
     walletCreate: WalletTransaction.create,
     walletAggregate: WalletTransaction.aggregate,
@@ -80,6 +82,7 @@ describe('Lower food price refund & customer choice', () => {
     Payment.updateOne = originals.paymentUpdateOne;
     Partner.findById = originals.partnerFindById;
     PartnerEarning.updateOne = originals.earningUpdateOne;
+    PartnerPayout.updateOne = originals.payoutUpdateOne;
     WalletTransaction.findOne = originals.walletFindOne;
     WalletTransaction.create = originals.walletCreate;
     WalletTransaction.aggregate = originals.walletAggregate;
@@ -284,6 +287,7 @@ describe('Lower food price refund & customer choice', () => {
       tipAdded += update.$inc.tipPaise;
       return { modifiedCount: 1 };
     };
+    PartnerPayout.updateOne = async () => ({ modifiedCount: 1 });
 
     const tipRes = await applyDifferenceRefundChoice({
       orderId: orderDoc._id,

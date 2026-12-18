@@ -7,6 +7,7 @@ import { ORDER_STATUS } from '../constants/order.constants.js';
 import { PAYMENT_STATUS } from '../constants/payment.constants.js';
 import { Order } from '../models/order.model.js';
 import { PartnerEarning } from '../models/partner-earning.model.js';
+import { PartnerPayout } from '../models/partner-payout.model.js';
 import { Payment } from '../models/payment.model.js';
 import { AppError } from '../utils/app-error.js';
 import { isFoodPurchaseCommitted } from '../utils/order-rules.js';
@@ -274,8 +275,17 @@ export function summarizePartnerEarnings(earnings) {
 }
 
 export async function getPartnerEarnings(partnerId) {
-  const earnings = await PartnerEarning.find({ partnerId }).sort({ earnedAt: -1 });
-  const orderIds = earnings.map((earning) => earning.orderId);
+  const [earnings, payouts] = await Promise.all([
+    PartnerEarning.find({ partnerId }).sort({ earnedAt: -1 }),
+    PartnerPayout.find({ partnerId }).sort({ createdAt: -1 }).lean(),
+  ]);
+  const payoutByOrderId = new Map(payouts.map((p) => [p.orderId.toString(), p]));
+  const orderIds = Array.from(
+    new Set([
+      ...earnings.map((e) => e.orderId.toString()),
+      ...payouts.map((p) => p.orderId.toString()),
+    ]),
+  );
   const orders = orderIds.length
     ? await Order.find({ _id: { $in: orderIds } }).select(
         'vendorDisplayName status completedAt dropText',
@@ -283,23 +293,40 @@ export async function getPartnerEarnings(partnerId) {
     : [];
   const orderById = new Map(orders.map((order) => [order._id.toString(), order]));
 
+  const summary = summarizePartnerEarnings(earnings);
+  summary.foodReimbursementPaise = payouts.reduce(
+    (sum, p) => sum + integerPaise(p.foodReimbursementPaise),
+    0,
+  );
+  summary.tipPaise = payouts.reduce((sum, p) => sum + integerPaise(p.tipPaise), 0);
+
   return {
-    summary: summarizePartnerEarnings(earnings),
+    summary,
     earnings: earnings.map((earning) => {
       const order = orderById.get(earning.orderId.toString());
+      const payout = payoutByOrderId.get(earning.orderId.toString());
       return {
         id: earning._id.toString(),
         orderId: earning.orderId.toString(),
         vendorDisplayName: order?.vendorDisplayName ?? 'Completed RouteBite order',
         dropLabel: order?.dropText ?? null,
         orderStatus: order?.status ?? null,
-        baseEarningPaise: earning.baseEarningPaise,
-        incentivePaise: earning.incentivePaise,
-        totalEarningPaise: earning.totalEarningPaise,
+        baseEarningPaise: payout?.deliveryEarningPaise ?? earning.baseEarningPaise,
+        incentivePaise: payout?.incentivePaise ?? earning.incentivePaise,
+        tipPaise: payout?.tipPaise ?? earning.tipPaise ?? 0,
+        foodReimbursementPaise: payout?.foodReimbursementPaise ?? 0,
+        payoutStatus: payout?.status ?? null,
+        totalEarningPaise:
+          payout != null
+            ? integerPaise(payout.deliveryEarningPaise) +
+              integerPaise(payout.incentivePaise) +
+              integerPaise(payout.tipPaise) +
+              integerPaise(payout.adjustmentPaise)
+            : earning.totalEarningPaise,
         earnedAt: earning.earnedAt,
       };
     }),
     note:
-      'Prototype earnings representation only. These values are not proof of a real payout or production settlement.',
+      'Delivery earnings and food reimbursements are tracked separately. Food money returned to you is never counted as income.',
   };
 }

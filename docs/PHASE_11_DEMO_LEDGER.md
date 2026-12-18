@@ -173,3 +173,5 @@ explicit note says no live provider refund occurred
 Phase 11 explains prototype accounting and partner earnings.
 
 Phase 12 owns cancellation/failure recovery actions and state-machine recovery behavior. Phase 13 owns admin operations and manual issue resolution.
+
+For the full itemised payout ledger (`PartnerPayout`), bank-account encryption/verification rules, CSV statements, and production compliance requirements (partner KYC, TDS & invoicing, RBI payment-aggregator rules, RazorpayX), see [PARTNER_PAYOUTS.md](./PARTNER_PAYOUTS.md).

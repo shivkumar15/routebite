@@ -8,11 +8,13 @@ import {
   TOPUP_REMINDER_SCAN_INTERVAL_MS,
 } from './src/constants/delivery.constants.js';
 import { OFFER_LIMITS } from './src/constants/offer.constants.js';
+import { PAYOUT_SCHEDULE } from './src/constants/payout.constants.js';
 import { expireDuePriceConfirmations } from './src/services/delivery.service.js';
 import { expireDueDifferenceRefundChoices } from './src/services/difference-refund.service.js';
 import { runWithJobLock } from './src/services/job-lock.service.js';
 import { resumeDueMatchingAttempts } from './src/services/matching-orchestration.service.js';
 import { runOfferMaintenance } from './src/services/offer-maintenance.service.js';
+import { processPendingPayouts } from './src/services/payout.service.js';
 import { expireDueRematchDecisions } from './src/services/recovery.service.js';
 import { syncPendingRefunds } from './src/services/refund.service.js';
 import {
@@ -28,6 +30,7 @@ let offerTimer = null;
 let priceConfirmationTimer = null;
 let differenceRefundTimer = null;
 let topupWindowTimer = null;
+let payoutTimer = null;
 
 async function runMatchingResumeJob() {
   try {
@@ -82,6 +85,16 @@ async function runTopupWindowJob() {
   }
 }
 
+async function runPayoutJob() {
+  try {
+    await runWithJobLock('partner-payouts', 55 * 1000, () =>
+      processPendingPayouts(),
+    );
+  } catch (error) {
+    console.error('Partner payout job failed', error.message);
+  }
+}
+
 async function start() {
   try {
     await connectDatabase();
@@ -90,6 +103,7 @@ async function start() {
     await runPriceConfirmationJob();
     await runDifferenceRefundChoiceJob();
     await runTopupWindowJob();
+    await runPayoutJob();
 
     matchingTimer = setInterval(runMatchingResumeJob, 60 * 1000);
     matchingTimer.unref?.();
@@ -118,6 +132,12 @@ async function start() {
     );
     topupWindowTimer.unref?.();
 
+    payoutTimer = setInterval(
+      runPayoutJob,
+      PAYOUT_SCHEDULE.SCAN_INTERVAL_MS,
+    );
+    payoutTimer.unref?.();
+
     httpServer.listen(env.port, () => {
       console.log(`RouteBite API listening on port ${env.port}`);
     });
@@ -134,6 +154,7 @@ async function shutdown(signal) {
   if (priceConfirmationTimer) clearInterval(priceConfirmationTimer);
   if (differenceRefundTimer) clearInterval(differenceRefundTimer);
   if (topupWindowTimer) clearInterval(topupWindowTimer);
+  if (payoutTimer) clearInterval(payoutTimer);
 
   httpServer.close(async () => {
     await mongoose.connection.close();

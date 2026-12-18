@@ -60,3 +60,47 @@ export const rejectPartnerValidators = [
     .isLength({ min: 3, max: 500 })
     .withMessage('Rejection reason must be between 3 and 500 characters.'),
 ];
+
+
+export const bankDetailsValidators = [
+  body('accountHolderName')
+    .isString()
+    .trim()
+    .isLength({ min: 2, max: 80 })
+    .withMessage('Account holder name must be between 2 and 80 characters.'),
+  body('accountNumber')
+    .isString()
+    .trim()
+    .matches(/^\d{9,18}$/)
+    .withMessage('Account number must be 9 to 18 digits.'),
+  body('confirmAccountNumber')
+    .isString()
+    .trim()
+    .custom((value, { req }) => value === String(req.body.accountNumber ?? '').trim())
+    .withMessage('Account number and confirmation must match.'),
+  body('ifsc')
+    .isString()
+    .trim()
+    .toUpperCase()
+    .matches(/^[A-Z]{4}0[A-Z0-9]{6}$/)
+    .withMessage('IFSC must be 11 characters matching ^[A-Z]{4}0[A-Z0-9]{6}$.'),
+  body('bankName')
+    .optional({ nullable: true, checkFalsy: true })
+    .isString()
+    .trim()
+    .isLength({ max: 120 })
+    .withMessage('Bank name must be at most 120 characters.'),
+];
+
+export const changeBankDetailsValidators = [
+  body('password')
+    .isString()
+    .notEmpty()
+    .withMessage('Current password is required to change bank details.'),
+  body('otp')
+    .isString()
+    .trim()
+    .matches(/^\d{6}$/)
+    .withMessage('A 6-digit email OTP is required to change bank details.'),
+  ...bankDetailsValidators,
+];

@@ -25,6 +25,19 @@ import {
   updateAvailability,
   updateLocation,
 } from '../controllers/partner.controller.js';
+import {
+  createMyBankDetails,
+  getMyBankDetails,
+  requestBankChangeOtp,
+  updateMyBankDetails,
+} from '../controllers/partner-bank.controller.js';
+import {
+  downloadMyPayoutsCsv,
+  listMyPayouts,
+  myPayoutDetail,
+  myPayoutSummary,
+  submitPayoutDispute,
+} from '../controllers/partner-payout.controller.js';
 import { partnerReviews } from '../controllers/rating.controller.js';
 import { partnerCannotComplete } from '../controllers/recovery.controller.js';
 import {
@@ -50,7 +63,10 @@ import {
   priceQuoteValidators,
 } from '../validators/delivery.validators.js';
 import { offerIdValidators } from '../validators/offer.validators.js';
+import { orderIdValidators } from '../validators/order.validators.js';
 import {
+  bankDetailsValidators,
+  changeBankDetailsValidators,
   partnerApplicationValidators,
   partnerAvailabilityValidators,
   partnerLocationValidators,
@@ -69,12 +85,67 @@ const locationRateLimiter = createRateLimiter({
   keyGenerator: (req) => req.auth?.partnerId || req.ip,
 });
 
+const bankRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  keyPrefix: 'partner-bank',
+  keyGenerator: (req) => req.auth?.partnerId || req.ip,
+});
+
 router.post('/apply', requireAuth, partnerApplicationValidators, validateRequest, apply);
 router.get('/profile', requireAuth, me);
+
+router.get('/bank-details', requireAuth, requireApprovedPartner, bankRateLimiter, getMyBankDetails);
+router.post(
+  '/bank-details',
+  requireAuth,
+  requireApprovedPartner,
+  bankRateLimiter,
+  bankDetailsValidators,
+  validateRequest,
+  createMyBankDetails,
+);
+router.post(
+  '/bank-details/change-otp',
+  requireAuth,
+  requireApprovedPartner,
+  bankRateLimiter,
+  requestBankChangeOtp,
+);
+router.put(
+  '/bank-details',
+  requireAuth,
+  requireApprovedPartner,
+  bankRateLimiter,
+  changeBankDetailsValidators,
+  validateRequest,
+  updateMyBankDetails,
+);
 
 router.get('/operational-state', requireAuth, requireApprovedPartner, operationalState);
 router.get('/active-order', requireAuth, requireApprovedPartner, activeOrder);
 router.get('/earnings', requireAuth, requireApprovedPartner, partnerEarnings);
+router.get('/payouts/summary', requireAuth, requireApprovedPartner, bankRateLimiter, myPayoutSummary);
+router.get('/payouts/statement.csv', requireAuth, requireApprovedPartner, bankRateLimiter, downloadMyPayoutsCsv);
+router.get('/payouts', requireAuth, requireApprovedPartner, bankRateLimiter, listMyPayouts);
+router.get(
+  '/payouts/:orderId',
+  requireAuth,
+  requireApprovedPartner,
+  bankRateLimiter,
+  orderIdValidators,
+  validateRequest,
+  myPayoutDetail,
+);
+router.post(
+  '/payouts/:orderId/dispute',
+  requireAuth,
+  requireApprovedPartner,
+  bankRateLimiter,
+  orderIdValidators,
+  validateRequest,
+  submitPayoutDispute,
+);
 router.get('/ratings', requireAuth, requireApprovedPartner, partnerReviews);
 router.post('/active-order/start-pickup', requireAuth, requireApprovedPartner, startPartnerPickup);
 router.post(

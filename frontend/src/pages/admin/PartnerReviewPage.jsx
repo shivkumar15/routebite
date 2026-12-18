@@ -88,6 +88,33 @@ export default function PartnerReviewPage() {
     }
   }
 
+  async function handleBankVerify(partnerId, status) {
+    const reason = reasons[partnerId]?.trim() || '';
+    if (status === 'FAILED' && !reason) {
+      setError('Enter a reason before marking bank details as FAILED.');
+      return;
+    }
+    setBusyId(partnerId);
+    setError('');
+    try {
+      const { data } = await api.post(`/admin/partners/${partnerId}/bank-details/verify`, {
+        status,
+        reason,
+      });
+      setPartnerStats((current) =>
+        current.map((p) =>
+          p.id === partnerId ? { ...p, bankDetails: data.data.bankDetails } : p,
+        ),
+      );
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.error?.message ?? 'Could not update bank verification.',
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <main className="admin-shell">
       <section className="admin-panel">
@@ -99,6 +126,7 @@ export default function PartnerReviewPage() {
           </div>
           <div className="admin-ops-nav">
             <Link className="secondary-link" to="/admin/orders">Order operations</Link>
+            <Link className="secondary-link" to="/admin/payouts">Partner payouts</Link>
             <Link className="secondary-link" to="/account">Account</Link>
           </div>
         </div>
@@ -188,17 +216,47 @@ export default function PartnerReviewPage() {
                     {stat.locationFlagged ? (
                       <span className="status-warning">Location flagged: {stat.locationFlagReason}</span>
                     ) : null}
+                    {stat.bankDetails?.hasBankDetails ? (
+                      <span>
+                        Bank: {stat.bankDetails.maskedAccountNumber} · {stat.bankDetails.ifsc} ({stat.bankDetails.verificationStatus})
+                        {stat.bankDetails.nameMismatchFlag ? ' · Name mismatch flagged' : ''}
+                      </span>
+                    ) : (
+                      <span>Bank: Not added</span>
+                    )}
                   </div>
-                  {stat.locationFlagged ? (
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      disabled={busyId === stat.id}
-                      onClick={() => handleClearLocationFlag(stat.id)}
-                    >
-                      Clear location flag
-                    </button>
-                  ) : null}
+                  <div className="review-actions" style={{ marginTop: '0.5rem' }}>
+                    {stat.locationFlagged ? (
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        disabled={busyId === stat.id}
+                        onClick={() => handleClearLocationFlag(stat.id)}
+                      >
+                        Clear location flag
+                      </button>
+                    ) : null}
+                    {stat.bankDetails?.hasBankDetails && stat.bankDetails.verificationStatus !== 'VERIFIED' ? (
+                      <>
+                        <button
+                          className="primary-button"
+                          type="button"
+                          disabled={busyId === stat.id}
+                          onClick={() => handleBankVerify(stat.id, 'VERIFIED')}
+                        >
+                          Verify bank
+                        </button>
+                        <button
+                          className="secondary-button danger-button"
+                          type="button"
+                          disabled={busyId === stat.id}
+                          onClick={() => handleBankVerify(stat.id, 'FAILED')}
+                        >
+                          Fail bank
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
                 </article>
               ))}
             </div>

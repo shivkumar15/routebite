@@ -4,6 +4,7 @@ import { MATCHING_ATTEMPT_STATUS } from '../constants/matching.constants.js';
 import { OFFER_STATUS } from '../constants/offer.constants.js';
 import { ORDER_STATUS } from '../constants/order.constants.js';
 import { PARTNER_AVAILABILITY_STATUS } from '../constants/partner.constants.js';
+import { PAYOUT_STATUS } from '../constants/payout.constants.js';
 import {
   CUSTOMER_CANCELLABLE_ORDER_STATUSES,
   FRIENDLY_REFUSAL_MESSAGES,
@@ -33,6 +34,7 @@ import {
 } from './chat.service.js';
 import { startOrDeferMatching } from './matching-orchestration.service.js';
 import { notify } from './notification.service.js';
+import { createOrHoldOrderPayout } from './payout.service.js';
 import { refundOrderPayment, refundTopupPaymentsForOrder } from './refund.service.js';
 
 function emitToCustomer(customerId, eventName, payload) {
@@ -267,6 +269,17 @@ export async function reportPartnerCannotComplete(
         order.recovery.occurredAt = now;
         order.recovery.rematchDecisionExpiresAt = null;
         await order.save({ session });
+        if (order.priceAdjustment?.paymentProofSubmittedAt || order.priceAdjustment?.amountPaidPaise > 0) {
+          await createOrHoldOrderPayout({
+            order,
+            partnerId: partner._id,
+            status: PAYOUT_STATUS.ON_HOLD,
+            deliveryEarningPaise: 0,
+            reason: 'Partner failed after paying the shop; food reimbursement on hold.',
+            session,
+            now,
+          });
+        }
       } else if (PARTNER_REMATCHABLE_ORDER_STATUSES.includes(order.status)) {
         shouldRematch = true;
         const excluded = new Set(

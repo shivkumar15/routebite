@@ -8,6 +8,10 @@ for (const key of required) {
   }
 }
 
+if (process.env.NODE_ENV === 'production' && !process.env.PAYOUT_ENCRYPTION_KEY) {
+  throw new Error('Missing required environment variable: PAYOUT_ENCRYPTION_KEY');
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   allowDevFallbacks: process.env.ALLOW_DEV_FALLBACKS === 'true',
@@ -38,4 +42,5 @@ export const env = {
   features: {
     enableRiderTipRefundChoice: process.env.ENABLE_RIDER_TIP_REFUND_CHOICE === 'true',
   },
+  payoutEncryptionKey: process.env.PAYOUT_ENCRYPTION_KEY ?? '',
 };

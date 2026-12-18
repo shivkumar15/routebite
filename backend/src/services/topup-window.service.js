@@ -4,11 +4,13 @@ import {
   TOPUP_STATUS,
 } from '../constants/delivery.constants.js';
 import { ORDER_STATUS } from '../constants/order.constants.js';
+import { PAYOUT_STATUS } from '../constants/payout.constants.js';
 import { RECOVERY_ACTOR, RECOVERY_EVENT } from '../constants/recovery.constants.js';
 import { Order } from '../models/order.model.js';
 import { Partner } from '../models/partner.model.js';
 import { User } from '../models/user.model.js';
 import { notify } from './notification.service.js';
+import { createOrHoldOrderPayout } from './payout.service.js';
 import { emitToCustomer, emitToPartner } from './realtime.service.js';
 
 export async function sendDueTopupReminders(now = new Date(), limit = 50) {
@@ -168,6 +170,15 @@ export async function expireDueTopupWindows(now = new Date(), limit = 50) {
         if (movedOrder.assignedPartnerId) {
           const partner = await Partner.findById(movedOrder.assignedPartnerId).session(session);
           partnerUserId = partner?.userId?.toString() ?? null;
+          await createOrHoldOrderPayout({
+            order: movedOrder,
+            partnerId: movedOrder.assignedPartnerId,
+            status: PAYOUT_STATUS.ON_HOLD,
+            deliveryEarningPaise: 0,
+            reason: 'Customer top-up payment window expired after partner paid the shop.',
+            session,
+            now,
+          });
         }
       });
     } finally {

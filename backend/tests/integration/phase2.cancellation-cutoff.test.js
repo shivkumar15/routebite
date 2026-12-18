@@ -14,6 +14,7 @@ const { Notification } = await import('../../src/models/notification.model.js');
 const { Offer } = await import('../../src/models/offer.model.js');
 const { Order } = await import('../../src/models/order.model.js');
 const { Partner } = await import('../../src/models/partner.model.js');
+const { PartnerPayout } = await import('../../src/models/partner-payout.model.js');
 const { PartnerRefusal } = await import('../../src/models/partner-refusal.model.js');
 const { Payment } = await import('../../src/models/payment.model.js');
 const { UploadAsset } = await import('../../src/models/upload-asset.model.js');
@@ -39,6 +40,7 @@ describe('Phase 2: Cancellation cutoff & race protection', () => {
     orderFindById: Order.findById,
     partnerFindById: Partner.findById,
     partnerUpdateOne: Partner.updateOne,
+    payoutUpdateOne: PartnerPayout.updateOne,
     refusalCreate: PartnerRefusal.create,
     refusalCount: PartnerRefusal.countDocuments,
     offerUpdateMany: Offer.updateMany,
@@ -100,6 +102,7 @@ describe('Phase 2: Cancellation cutoff & race protection', () => {
       if (update.$set) Object.assign(partnerDoc, update.$set);
       return { modifiedCount: 1 };
     };
+    PartnerPayout.updateOne = async () => ({ modifiedCount: 1 });
     Order.findOne = () => ({
       session: async () => orderDoc,
       then: (fn) => Promise.resolve(orderDoc).then(fn),
@@ -154,6 +157,7 @@ describe('Phase 2: Cancellation cutoff & race protection', () => {
     Order.findById = originals.orderFindById;
     Partner.findById = originals.partnerFindById;
     Partner.updateOne = originals.partnerUpdateOne;
+    PartnerPayout.updateOne = originals.payoutUpdateOne;
     PartnerRefusal.create = originals.refusalCreate;
     PartnerRefusal.countDocuments = originals.refusalCount;
     Offer.updateMany = originals.offerUpdateMany;

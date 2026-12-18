@@ -1270,3 +1270,11 @@ centralized service state machines
 ```
 
 This provides enough safety for the prototype while keeping the project inside a familiar MERN data layer.
+
+
+---
+
+## Partner Bank Details (`Partner.bankDetails`)
+
+- **Fields**: `accountHolderName`, `accountNumberEncrypted` (AES-256-GCM using `PAYOUT_ENCRYPTION_KEY`, never selected or returned by any API), `last4`, `ifsc` (`^[A-Z]{4}0[A-Z0-9]{6}$`), `bankName`, `verificationStatus` (`UNVERIFIED | PENDING | VERIFIED | FAILED`), `verifiedAt`, `failureReason`, `nameMismatchFlag`, `changeHistory`, and `auditLog`.
+- **Security**: Only masked numbers (`XXXXXX1234`) are returned to partners and admins. Changing an existing bank account requires the partner's password and an email OTP, resets `verificationStatus` to `PENDING`, blocks payouts until re-verified, and logs an audit entry.

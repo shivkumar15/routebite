@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import {
+  BANK_VERIFICATION_STATUS,
   PARTNER_AVAILABILITY_STATUS,
   PARTNER_VERIFICATION_STATUS,
 } from '../constants/partner.constants.js';
@@ -166,6 +167,56 @@ const partnerSchema = new mongoose.Schema(
     priceMismatchClearedAt: {
       type: Date,
       default: null,
+    },
+    bankDetails: {
+      type: new mongoose.Schema(
+        {
+          accountHolderName: { type: String, trim: true, maxlength: 80, default: null },
+          accountNumberEncrypted: { type: String, select: false, default: null },
+          accountNumberPlain: { type: String, select: false, default: null },
+          last4: { type: String, trim: true, maxlength: 4, default: null },
+          ifsc: { type: String, trim: true, uppercase: true, maxlength: 11, default: null },
+          bankName: { type: String, trim: true, maxlength: 120, default: null },
+          verificationStatus: {
+            type: String,
+            enum: Object.values(BANK_VERIFICATION_STATUS),
+            default: BANK_VERIFICATION_STATUS.UNVERIFIED,
+          },
+          verifiedAt: { type: Date, default: null },
+          failureReason: { type: String, trim: true, maxlength: 500, default: null },
+          nameMismatchFlag: { type: Boolean, default: false },
+          changeHistory: {
+            type: [
+              new mongoose.Schema(
+                {
+                  last4: { type: String, required: true },
+                  ifsc: { type: String, required: true },
+                  changedAt: { type: Date, required: true },
+                  changedBy: { type: String, default: 'PARTNER' },
+                },
+                { _id: false },
+              ),
+            ],
+            default: [],
+          },
+          auditLog: {
+            type: [
+              new mongoose.Schema(
+                {
+                  action: { type: String, required: true },
+                  actor: { type: String, required: true },
+                  reason: { type: String, default: null },
+                  at: { type: Date, required: true },
+                },
+                { _id: false },
+              ),
+            ],
+            default: [],
+          },
+        },
+        { _id: false },
+      ),
+      default: () => ({}),
     },
     activeOrderId: {
       type: mongoose.Schema.Types.ObjectId,

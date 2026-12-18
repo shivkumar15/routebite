@@ -21,6 +21,7 @@ const { Offer } = await import('../../src/models/offer.model.js');
 const { Order } = await import('../../src/models/order.model.js');
 const { Partner } = await import('../../src/models/partner.model.js');
 const { PartnerEarning } = await import('../../src/models/partner-earning.model.js');
+const { PartnerPayout } = await import('../../src/models/partner-payout.model.js');
 const { PartnerPriceMismatch } = await import('../../src/models/partner-price-mismatch.model.js');
 const { Payment } = await import('../../src/models/payment.model.js');
 const { UploadAsset } = await import('../../src/models/upload-asset.model.js');
@@ -68,6 +69,7 @@ describe('Phase 3: Top-up window, fraud protection & mismatch tracking', () => {
     orderUpdateOne: Order.updateOne,
     partnerFindById: Partner.findById,
     partnerUpdateOne: Partner.updateOne,
+    payoutUpdateOne: PartnerPayout.updateOne,
     paymentCreate: Payment.create,
     paymentFindOne: Payment.findOne,
     paymentFindOneAndUpdate: Payment.findOneAndUpdate,
@@ -157,6 +159,7 @@ describe('Phase 3: Top-up window, fraud protection & mismatch tracking', () => {
       if (update.$set) Object.assign(partnerDoc, update.$set);
       return { modifiedCount: 1 };
     };
+    PartnerPayout.updateOne = async () => ({ modifiedCount: 1 });
     Order.findById = () => ({
       session: async () => orderDoc,
       lean: async () => orderDoc,
@@ -254,6 +257,7 @@ describe('Phase 3: Top-up window, fraud protection & mismatch tracking', () => {
     Order.updateOne = originals.orderUpdateOne;
     Partner.findById = originals.partnerFindById;
     Partner.updateOne = originals.partnerUpdateOne;
+    PartnerPayout.updateOne = originals.payoutUpdateOne;
     Payment.create = originals.paymentCreate;
     Payment.findOne = originals.paymentFindOne;
     Payment.findOneAndUpdate = originals.paymentFindOneAndUpdate;

@@ -859,3 +859,264 @@ export async function clearPartnerMismatchFlag({ partnerId, adminUserId, reason 
 
   return updated;
 }
+
+
+export async function adminReleasePayout({ orderId, adminUserId, reason = '' }, now = new Date()) {
+  const cleanReason = String(reason ?? '').trim();
+  if (!cleanReason) {
+    throw new AppError('An admin reason is required to release a payout.', {
+      statusCode: 400,
+      code: 'ADMIN_REASON_REQUIRED',
+    });
+  }
+
+  const { PartnerPayout } = await import('../models/partner-payout.model.js');
+  const { PAYOUT_STATUS } = await import('../constants/payout.constants.js');
+
+  const updated = await PartnerPayout.findOneAndUpdate(
+    { orderId, status: PAYOUT_STATUS.ON_HOLD },
+    {
+      $set: {
+        status: PAYOUT_STATUS.PENDING,
+        failureReason: null,
+      },
+      $push: {
+        auditLog: {
+          action: 'ADMIN_PAYOUT_RELEASED',
+          actor: `ADMIN:${adminUserId}`,
+          reason: cleanReason,
+          at: now,
+        },
+      },
+    },
+    { returnDocument: 'after' },
+  );
+
+  if (!updated) {
+    throw new AppError('No ON_HOLD payout found for this order.', {
+      statusCode: 404,
+      code: 'PAYOUT_NOT_ON_HOLD',
+    });
+  }
+
+  await Order.updateOne(
+    { _id: orderId },
+    { $set: { 'recovery.foodReimbursementOnHold': false } },
+  );
+
+  return updated;
+}
+
+export async function adminAdjustPayout(
+  { orderId, adminUserId, adjustmentPaise, reason = '' },
+  now = new Date(),
+) {
+  const cleanReason = String(reason ?? '').trim();
+  if (!cleanReason) {
+    throw new AppError('An admin reason is required to adjust a payout.', {
+      statusCode: 400,
+      code: 'ADMIN_REASON_REQUIRED',
+    });
+  }
+
+  const signedAdjustment = Number(adjustmentPaise);
+  if (!Number.isSafeInteger(signedAdjustment)) {
+    throw new AppError('adjustmentPaise must be an integer.', {
+      statusCode: 400,
+      code: 'INVALID_ADJUSTMENT_AMOUNT',
+    });
+  }
+
+  const { PartnerPayout } = await import('../models/partner-payout.model.js');
+  const { PAYOUT_STATUS } = await import('../constants/payout.constants.js');
+
+  const payout = await PartnerPayout.findOne({ orderId });
+  if (!payout) {
+    throw new AppError('Payout record not found for this order.', {
+      statusCode: 404,
+      code: 'PAYOUT_NOT_FOUND',
+    });
+  }
+
+  if (payout.status === PAYOUT_STATUS.PAID) {
+    throw new AppError('Cannot adjust an already PAID payout.', {
+      statusCode: 409,
+      code: 'PAYOUT_ALREADY_PAID',
+    });
+  }
+
+  const newTotal =
+    Number(payout.foodReimbursementPaise ?? 0) +
+    Number(payout.deliveryEarningPaise ?? 0) +
+    Number(payout.incentivePaise ?? 0) +
+    Number(payout.tipPaise ?? 0) +
+    signedAdjustment;
+
+  if (!Number.isSafeInteger(newTotal) || newTotal < 0) {
+    throw new AppError('Adjusted payout total cannot be negative.', {
+      statusCode: 400,
+      code: 'NEGATIVE_PAYOUT_TOTAL',
+    });
+  }
+
+  payout.adjustmentPaise = signedAdjustment;
+  payout.adjustmentReason = cleanReason;
+  payout.totalPaise = newTotal;
+  payout.auditLog = [
+    ...(payout.auditLog ?? []),
+    {
+      action: 'ADMIN_PAYOUT_ADJUSTED',
+      actor: `ADMIN:${adminUserId}`,
+      reason: `${cleanReason} (adjustmentPaise=${signedAdjustment})`,
+      at: now,
+    },
+  ];
+  await payout.save();
+  return payout;
+}
+
+export async function adminListPayouts({ status = '', page = 1, limit = 25 } = {}) {
+  const { PartnerPayout } = await import('../models/partner-payout.model.js');
+  const { PAYOUT_STATUS } = await import('../constants/payout.constants.js');
+  const { formatPayoutRow } = await import('./partner-payout-query.service.js');
+
+  const safePage = Math.max(1, Number.parseInt(page, 10) || 1);
+  const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 25));
+
+  const query = {};
+  const cleanStatus = String(status ?? '').trim().toUpperCase();
+  if (cleanStatus && Object.values(PAYOUT_STATUS).includes(cleanStatus)) {
+    query.status = cleanStatus;
+  }
+
+  const [rows, totalCount, allForTotals] = await Promise.all([
+    PartnerPayout.find(query)
+      .sort({ createdAt: -1 })
+      .skip((safePage - 1) * safeLimit)
+      .limit(safeLimit)
+      .populate({
+        path: 'orderId',
+        select: 'status restaurant pricing priceAdjustment createdAt',
+      })
+      .populate({
+        path: 'partnerId',
+        select: 'fullName bankDetails.last4 bankDetails.ifsc bankDetails.verificationStatus bankDetails.bankName',
+      })
+      .lean(),
+    PartnerPayout.countDocuments(query),
+    PartnerPayout.find(query)
+      .select('status totalPaise foodReimbursementPaise deliveryEarningPaise incentivePaise tipPaise adjustmentPaise')
+      .lean(),
+  ]);
+
+  const totals = {
+    count: allForTotals.length,
+    totalPaise: 0,
+    foodReimbursementPaise: 0,
+    earningsPaise: 0,
+    byStatus: {
+      PENDING: { count: 0, totalPaise: 0 },
+      PROCESSING: { count: 0, totalPaise: 0 },
+      PAID: { count: 0, totalPaise: 0 },
+      FAILED: { count: 0, totalPaise: 0 },
+      ON_HOLD: { count: 0, totalPaise: 0 },
+    },
+  };
+
+  for (const row of allForTotals) {
+    const t = Number(row.totalPaise ?? 0);
+    const f = Number(row.foodReimbursementPaise ?? 0);
+    const e =
+      Number(row.deliveryEarningPaise ?? 0) +
+      Number(row.incentivePaise ?? 0) +
+      Number(row.tipPaise ?? 0) +
+      Number(row.adjustmentPaise ?? 0);
+    totals.totalPaise += t;
+    totals.foodReimbursementPaise += f;
+    totals.earningsPaise += e;
+    if (totals.byStatus[row.status]) {
+      totals.byStatus[row.status].count += 1;
+      totals.byStatus[row.status].totalPaise += t;
+    }
+  }
+
+  const payouts = rows.map((row) => {
+    const orderObj = row.orderId && typeof row.orderId === 'object' ? row.orderId : null;
+    const partnerObj = row.partnerId && typeof row.partnerId === 'object' ? row.partnerId : null;
+    const normalizedRow = {
+      ...row,
+      orderId: orderObj?._id ?? row.orderId,
+      partnerId: partnerObj?._id ?? row.partnerId,
+    };
+    const formatted = formatPayoutRow(normalizedRow, orderObj);
+    const maskedLast4 = row.bankLast4 || partnerObj?.bankDetails?.last4 || null;
+    return {
+      ...formatted,
+      partner: partnerObj
+        ? {
+            id: partnerObj._id?.toString(),
+            fullName: partnerObj.fullName || 'Delivery partner',
+            bankVerificationStatus: partnerObj.bankDetails?.verificationStatus || 'UNVERIFIED',
+            maskedAccountNumber: maskedLast4 ? `XXXXXX${maskedLast4}` : null,
+            ifsc: row.bankIfsc || partnerObj.bankDetails?.ifsc || null,
+          }
+        : null,
+      auditLog: row.auditLog ?? [],
+    };
+  });
+
+  return {
+    payouts,
+    totals,
+    pagination: {
+      page: safePage,
+      limit: safeLimit,
+      total: totalCount,
+      totalPages: Math.max(1, Math.ceil(totalCount / safeLimit)),
+    },
+  };
+}
+
+export async function adminRetryPayout({ orderId, adminUserId, reason = '' }, now = new Date()) {
+  const cleanReason = String(reason ?? '').trim();
+  if (!cleanReason) {
+    throw new AppError('An admin reason is required to retry a payout.', {
+      statusCode: 400,
+      code: 'ADMIN_REASON_REQUIRED',
+    });
+  }
+
+  const { PartnerPayout } = await import('../models/partner-payout.model.js');
+  const { PAYOUT_STATUS } = await import('../constants/payout.constants.js');
+  const { processPendingPayouts } = await import('./payout.service.js');
+
+  const updated = await PartnerPayout.findOneAndUpdate(
+    { orderId, status: PAYOUT_STATUS.FAILED },
+    {
+      $set: {
+        status: PAYOUT_STATUS.PENDING,
+        failureReason: null,
+        nextRetryAt: null,
+      },
+      $push: {
+        auditLog: {
+          action: 'ADMIN_PAYOUT_RETRIED',
+          actor: `ADMIN:${adminUserId}`,
+          reason: cleanReason,
+          at: now,
+        },
+      },
+    },
+    { returnDocument: 'after' },
+  );
+
+  if (!updated) {
+    throw new AppError('No FAILED payout found for this order.', {
+      statusCode: 404,
+      code: 'PAYOUT_NOT_FAILED',
+    });
+  }
+
+  await processPendingPayouts(now);
+  return (await PartnerPayout.findOne({ orderId })) || updated;
+}

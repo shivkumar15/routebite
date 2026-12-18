@@ -9,6 +9,7 @@ import { ORDER_STATUS } from '../constants/order.constants.js';
 import { PAYMENT_PROVIDER, PAYMENT_STATUS } from '../constants/payment.constants.js';
 import { Order } from '../models/order.model.js';
 import { PartnerEarning } from '../models/partner-earning.model.js';
+import { PartnerPayout } from '../models/partner-payout.model.js';
 import { Payment } from '../models/payment.model.js';
 import { AppError } from '../utils/app-error.js';
 import { notify } from './notification.service.js';
@@ -260,6 +261,16 @@ export async function applyDifferenceRefundChoice({
             $inc: {
               tipPaise: refundDuePaise,
               totalEarningPaise: refundDuePaise,
+            },
+          },
+          { session },
+        );
+        await PartnerPayout.updateOne(
+          { orderId: claimed._id },
+          {
+            $inc: {
+              tipPaise: refundDuePaise,
+              totalPaise: refundDuePaise,
             },
           },
           { session },

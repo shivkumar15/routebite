@@ -75,6 +75,7 @@ function statusLabel(status) {
 export default function PartnerDashboardPage() {
   const { refreshSession } = useAuth();
   const [operational, setOperational] = useState(null);
+  const [bankDetails, setBankDetails] = useState(null);
   const [activeOrder, setActiveOrder] = useState(null);
   const [completedChatOrder, setCompletedChatOrder] = useState(null);
   const [trips, setTrips] = useState([]);
@@ -99,12 +100,14 @@ export default function PartnerDashboardPage() {
   async function loadDashboard() {
     setError('');
     try {
-      const [operationalResponse, activeOrderResponse, tripsResponse] = await Promise.all([
+      const [operationalResponse, activeOrderResponse, tripsResponse, bankResponse] = await Promise.all([
         api.get('/partner/operational-state'),
         api.get('/partner/active-order'),
         api.get('/partner/trips'),
+        api.get('/partner/bank-details').catch(() => ({ data: { data: { bankDetails: null } } })),
       ]);
       setOperational(operationalResponse.data.data.partner);
+      setBankDetails(bankResponse.data?.data?.bankDetails ?? null);
       setActiveOrder(activeOrderResponse.data.data.order);
       if (activeOrderResponse.data.data.order) {
         setCompletedChatOrder(null);
@@ -483,10 +486,30 @@ export default function PartnerDashboardPage() {
         </div>
         <div className="partner-header-actions">
           <Link className="secondary-link" to="/partner/offers">Delivery offers</Link>
+          <Link className="secondary-link" to="/partner/earnings">Earnings &amp; bank details</Link>
           <Link className="secondary-link" to="/account">Account</Link>
           <Link className="secondary-link" to="/">Home</Link>
         </div>
       </header>
+
+      {(!bankDetails?.hasBankDetails || bankDetails.verificationStatus !== 'VERIFIED') ? (
+        <div
+          className="demo-accounting-warning partner-flash"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}
+        >
+          <div>
+            <strong>Add your bank details to receive payouts</strong>
+            <p style={{ margin: '0.25rem 0 0' }}>
+              {bankDetails?.hasBankDetails
+                ? `Current bank status: ${bankDetails.verificationStatus}${bankDetails.failureReason ? ` (${bankDetails.failureReason})` : ''}. Payouts wait until verified.`
+                : 'You can keep delivering, but payouts wait until your bank account is added and verified.'}
+            </p>
+          </div>
+          <Link className="primary-button" to="/partner/earnings">
+            {bankDetails?.hasBankDetails ? 'Manage bank details' : 'Fill bank details'}
+          </Link>
+        </div>
+      ) : null}
 
       {message ? <p className="success-message partner-flash">{message}</p> : null}
       {error ? <p className="form-error partner-flash">{error}</p> : null}
