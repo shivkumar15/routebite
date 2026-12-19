@@ -1,0 +1,23 @@
+
+name: Keep RouteBite Services Alive
+
+on:
+  schedule:
+    - cron: "*/1 * * * *"
+
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Ping RouteBite Backend 1
+        run: |
+          curl -fsS --max-time 30 \
+            https://routebite-pl0q.onrender.com/api/v1/health
+
+      - name: Ping RouteBite Backend 2
+        run: |
+          curl -fsS --max-time 30 \
+            https://routebite-sg.onrender.com/api/v1/health
